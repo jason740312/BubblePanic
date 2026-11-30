@@ -9,8 +9,8 @@ const PALETTE = [
   ['#ffe8a9', '#eccd7f', '#aa8b41'],
 ];
 type BallView = {
-  container: Container; sprite: Sprite; text: Text; ring: Graphics; badge: Text; warning: Graphics;
-  kind: BubbleKind | null; radius: number; selected: boolean; mistake: MistakeState;
+  container: Container; sprite: Sprite; text: Text; ring: Graphics; badge: Text; warning: Graphics; sparkle: Graphics;
+  kind: BubbleKind | null; radius: number; selected: boolean; mistake: MistakeState; bonus: boolean;
 };
 type Particle = { graphic: Graphics; x: number; y: number; vx: number; vy: number; life: number; maxLife: number };
 
@@ -24,6 +24,7 @@ export class GameRenderer {
   private dangerLine = new Graphics();
   private dangerText = new Text({text: '留一點空間給彩球', style: {fontFamily: 'sans-serif', fontSize: 21, fill: '#aa9db8', fontWeight: '500'}});
   private particles: Particle[] = [];
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   async init(host: HTMLElement, onPick: (x: number, y: number) => void) {
     await this.app.init({width: WORLD.width, height: WORLD.height, backgroundAlpha: 0, antialias: true, resolution: Math.min(window.devicePixelRatio || 1, 1.5), autoDensity: true, preference: 'webgl'});
     const canvas = this.app.canvas;
@@ -70,9 +71,10 @@ export class GameRenderer {
         const text = new Text({text: data.question.prompt, style: {fontFamily: 'Arial, sans-serif', fontSize: 36, fontWeight: '700', fill: '#40374f', align: 'center'}}); text.anchor.set(.5);
         const ring = new Graphics();
         const warning = new Graphics();
+        const sparkle = new Graphics();
         const badge = new Text({text: '', style: {fontFamily: 'sans-serif', fontSize: 20, fontWeight: '700', fill: '#734929'}}); badge.anchor.set(.5);
-        container.addChild(sprite, warning, text, badge, ring); this.balls.addChild(container);
-        view = {container, sprite, text, ring, badge, warning, kind: null, radius: 0, selected: false, mistake: 'none'}; this.views.set(b.id, view);
+        container.addChild(sprite, warning, sparkle, text, badge, ring); this.balls.addChild(container);
+        view = {container, sprite, text, ring, badge, warning, sparkle, kind: null, radius: 0, selected: false, mistake: 'none', bonus: false}; this.views.set(b.id, view);
       }
       view.container.position.set(b.x, b.y);
       const appearanceChanged = view.kind !== kind || view.radius !== b.radius;
@@ -83,8 +85,6 @@ export class GameRenderer {
         view.text.style.fontSize = Math.max(32, Math.min(48, b.radius * .6));
         view.text.y = b.radius * (kind === 'normal' ? -.13 : .07);
         view.badge.style.fontSize = Math.max(20, Math.min(28, b.radius * .34));
-        view.badge.style.fill = art?.ink ?? '#40374f';
-        view.badge.y = b.radius * .67;
       }
       // A boss keeps its ball ID while moving on to a new question.
       if (view.text.text !== data.question.prompt) view.text.text = data.question.prompt;
@@ -113,11 +113,29 @@ export class GameRenderer {
       }
       const countdown = kind === 'grow' ? Math.max(1, Math.ceil(data.growAt - game.elapsed))
         : kind === 'split' ? Math.max(0, Math.ceil(data.splitAt - game.elapsed)) : undefined;
-      const badge = !art ? '' : kind === 'boss' ? `${art.name}${data.stagesRemaining}`
+      const bonusSeconds = game.bonusSeconds(data);
+      const bonus = bonusSeconds > 0;
+      if (appearanceChanged || view.bonus !== bonus) {
+        view.sparkle.clear();
+        if (bonus) {
+          const r = b.radius;
+          view.sparkle.roundRect(-r * .52, -r * .74, r * 1.04, r * .34, 8)
+            .fill('#fff4bb').stroke({color: '#ad7927', width: 1.75});
+          const x = -r * .68, y = -r * .39;
+          view.sparkle.poly([x, y - 8, x + 3, y - 3, x + 8, y, x + 3, y + 3,
+            x, y + 8, x - 3, y + 3, x - 8, y, x - 3, y - 3]).fill('#ffdb72');
+        }
+      }
+      if (bonus) view.sparkle.alpha = this.reducedMotion.matches ? 1 : .86 + .14 * Math.cos(game.elapsed * Math.PI * 2 / 1.8);
+      if (appearanceChanged || view.bonus !== bonus) {
+        view.badge.y = b.radius * (bonus ? -.57 : .67);
+        view.badge.style.fill = bonus ? '#654211' : art?.ink ?? '#40374f';
+      }
+      const badge = !art ? bonus ? `×2 · ${Math.ceil(bonusSeconds)}` : '' : kind === 'boss' ? `${art.name}${data.stagesRemaining}`
         : countdown !== undefined ? mistake === 'pending' ? '待分裂' : `${art.name}${countdown}` : art.name;
       // Only changing countdown digits regenerate text; icons/patterns are shared textures.
       if (view.badge.text !== badge) view.badge.text = badge;
-      view.kind = kind; view.radius = b.radius; view.selected = selected; view.mistake = mistake;
+      view.kind = kind; view.radius = b.radius; view.selected = selected; view.mistake = mistake; view.bonus = bonus;
     }
     for (const [id, view] of this.views) if (!active.has(id)) {view.container.destroy({children: true}); this.views.delete(id);}
     this.dangerLine.clear();

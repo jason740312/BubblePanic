@@ -37,3 +37,30 @@
 @media(max-width:799px) and (orientation:portrait){.endless-button{padding:18px 20px}.endless-button strong{font-size:30px}.endless-button small{font-size:15px}.time-hud>.level-progress-label{font-size:15px}.is-endless .game-hud{align-items:start}.is-endless .score-hud{margin-top:4px}.unlock-notice{font-size:16px;margin-top:4px}.question-type{font-size:17px}.leaderboard-tabs button{font-size:18px}}
 @media(max-height:560px) and (orientation:landscape){.endless-button{padding:13px 17px;border-radius:17px;gap:12px;margin-bottom:15px}.endless-button strong{font-size:25px}.endless-button small{font-size:14px;margin-top:5px}.endless-symbol{font-size:37px}.time-hud>.level-progress-label{font-size:14px}.is-endless .time-hud{gap:3px 8px}.question-type{font-size:15px;padding:7px 9px;margin-bottom:9px}.unlock-notice{font-size:14px;padding:8px 10px;gap:3px}.unlock-notice strong{font-size:16px}}
 @media(min-width:1600px){.mistake-notice{font-size:22px;padding:13px 15px}}
+
+.is-endless .spawn-hud {
+  grid-template-columns: auto minmax(20px, 1fr) auto auto;
+}
+.early-drop-button {
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 14px;
+  border: 2px solid #c39142;
+  background: #ffe7a9;
+  color: #614014;
+  font: inherit;
+  font-size: clamp(15px, 1.25vw, 20px);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.early-drop-button span { margin-left: 3px; }
+.early-drop-button:disabled {
+  border-color: #d9cde2;
+  background: #f1ebf4;
+  color: #766285;
+  cursor: default;
+}
+@media (max-width: 520px) and (orientation: portrait) {
+  .is-endless .spawn-hud { grid-template-columns: auto minmax(20px, 1fr) auto; }
+  .early-drop-button { grid-column: 1 / -1; justify-self: end; }
+}

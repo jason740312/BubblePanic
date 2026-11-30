@@ -116,6 +116,9 @@ root.addEventListener('leaderboard', event => {
 root.addEventListener('leaderboard-close', () => ui.hideOverlay());
 root.addEventListener('sound', () => {sounds.enabled = !sounds.enabled; ui.setSound(sounds.enabled); store.data.sound = sounds.enabled; void safelySave(store.save()); if (!sounds.enabled) sounds.suspend(); else sounds.unlock();});
 root.addEventListener('hint', () => game?.hint());
+root.addEventListener('early-drop', () => {
+  if (game?.dropEarly()) sounds.unlock();
+});
 root.addEventListener('answer', event => {
   const now = performance.now(); if (now - lastAnswer < 300) return;
   const result = game?.answer((event as CustomEvent<number>).detail); if (!result) return;
@@ -125,7 +128,7 @@ root.addEventListener('answer', event => {
     for (const removed of result.removed) renderer.burst(removed.x, removed.y);
     const messages = {freeze: '冰凍時間！新彩球暫停 6 秒。', shrink: '彩球變小了，空間更多囉！', bomb: '啵啵！附近的彩球一起消失了！', gold: '閃亮亮！這題得到 30 分！'};
     const effectMessage = result.effect && result.effect in messages ? messages[result.effect as keyof typeof messages] : undefined;
-    ui.feedback(effectMessage ?? (result.removed.length === 0 ? '答對一題！再解開一題就完成囉。' : '答對了！彩球送你一顆小星星 ✦'), 'good');
+    ui.feedback(effectMessage ?? (result.doublePoints ? '雙倍分數！拿到 20 分 ✦' : result.removed.length === 0 ? '答對一題！再解開一題就完成囉。' : '答對了！彩球送你一顆小星星 ✦'), 'good');
     if (result.levelUp) ui.showUnlock(result.levelUp.level, result.levelUp.unlocked);
     sounds.play('pop');
   }

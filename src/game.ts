@@ -6,10 +6,10 @@ export type Mode = 'challenge' | 'practice' | 'endless';
 export type Status = 'playing' | 'paused' | 'won' | 'lost' | 'finished';
 export type MistakeState = 'none' | 'warning' | 'pending' | 'protected';
 export interface Settings { level: number; pool: Pool; input: 'choice' | 'number' }
-export interface Bubble { id: number; question: Question; special: boolean; kind: BubbleKind; stagesRemaining: number; born: number; growAt: number; splitAt: number; targetRadius: number; attempts: number; hintUsed: boolean; color: number; pendingMistakeSplit: boolean; mistakeSplitRetryAt: number; mistakeSplitImmune: boolean }
+export interface Bubble { id: number; question: Question; special: boolean; kind: BubbleKind; stagesRemaining: number; born: number; growAt: number; splitAt: number; targetRadius: number; attempts: number; hintUsed: boolean; color: number; pendingMistakeSplit: boolean; mistakeSplitRetryAt: number; mistakeSplitImmune: boolean; earlyBonusUntil?: number }
 export interface AnswerRecord { questionId: string; correct: boolean; firstAttempt: boolean; responseMs: number; hintUsed: boolean }
 export interface RemovedBubble { id: number; x: number; y: number }
-export interface AnswerResult { correct: boolean; id: number; x: number; y: number; record: AnswerRecord; removed: RemovedBubble[]; effect?: BubbleKind; levelUp?: {level: number; unlocked: BubbleKind[]} }
+export interface AnswerResult { correct: boolean; id: number; x: number; y: number; record: AnswerRecord; removed: RemovedBubble[]; doublePoints?: boolean; effect?: BubbleKind; levelUp?: {level: number; unlocked: BubbleKind[]} }
 export const LEVELS = [
   {interval: 4.8, speed: 1.2, special: 0}, {interval: 4.5, speed: 1.2, special: 0},
   {interval: 3.7, speed: 1.4, special: .10}, {interval: 2.8, speed: 1.6, special: .15},
@@ -39,7 +39,7 @@ export class GameSession {
   private practiceFeedback = 0;
   private dangerActive = false;
   private waveNumber = 0;
-  private wave: {remaining: number; delay: number; hazardUsed: boolean} | null = null;
+  private wave: {remaining: number; delay: number; hazardUsed: boolean; early: boolean} | null = null;
   private splitBursts: RemovedBubble[] = [];
   private readonly baseConfig: typeof LEVELS[number];
 
@@ -56,7 +56,7 @@ export class GameSession {
   get remaining() { return this.mode === 'endless' ? Infinity : Math.max(0, WORLD.duration - this.elapsed); }
   /** Whether the physical scene is advancing, including brief wrong-answer growth. */
   get motionActive() { return this.status === 'playing' && !(this.mode === 'practice' && this.selected && this.practiceFeedback <= 0); }
-  get spawnStatus(): {spawnRemaining: number; spawnProgress: number; spawnState: 'countdown' | 'thinking' | 'enough' | 'blocked' | 'frozen'; spawnCount: number; freezeRemaining: number} {
+  get spawnStatus(): {spawnRemaining: number; spawnProgress: number; spawnState: 'countdown' | 'thinking' | 'enough' | 'blocked' | 'frozen'; spawnCount: number; freezeRemaining: number; canDropEarly: boolean} {
     const interval = this.mode === 'practice' ? 2 : this.config.interval;
     const spawnRemaining = this.wave ? this.wave.delay : Math.max(0, interval - this.spawnClock);
     const spawnProgress = this.wave ? 1 - this.wave.delay / .3 : Math.max(0, Math.min(1, this.spawnClock / interval));
@@ -65,7 +65,20 @@ export class GameSession {
       : this.mode === 'practice' && this.bubbles.size >= 4 ? 'enough'
       : this.blockedClock > 0 ? 'blocked' : 'countdown';
     const spawnCount = this.mode === 'endless' ? this.wave?.remaining ?? endlessWaveSize(this.level, this.waveNumber + 1) : 1;
-    return {spawnRemaining, spawnProgress, spawnState, spawnCount, freezeRemaining: this.freezeRemaining};
+    return {spawnRemaining, spawnProgress, spawnState, spawnCount, freezeRemaining: this.freezeRemaining, canDropEarly: this.canDropEarly};
+  }
+  get canDropEarly() {
+    return this.mode === 'endless' && this.status === 'playing' && !this.wave
+      && this.freezeRemaining === 0 && this.spawnClock + 1e-9 >= this.config.interval / 2
+      && this.physics.findSpawnPosition(WORLD.radius, () => .5) !== null;
+  }
+  dropEarly(): boolean {
+    return this.canDropEarly && this.startEndlessWave(true);
+  }
+  bonusSeconds(bubble: Bubble): number {
+    // Infinity marks an early ball that has not entered the pickable area yet.
+    const until = bubble.earlyBonusUntil;
+    return until === undefined || until === Infinity ? 0 : Math.max(0, until - this.elapsed);
   }
   get selected() { return this.selectedId === null ? undefined : this.bubbles.get(this.selectedId); }
   mistakeState(bubble: Bubble | undefined = this.selected): MistakeState {
@@ -89,7 +102,11 @@ export class GameSession {
     const id = this.nextId;
     if (!this.physics.addBubble(id, position, y, WORLD.radius, chosen === 'fast' ? 1.6 : 1)) return false;
     this.nextId++;
-    this.bubbles.set(id, this.makeBubble(id, chosen));
+    const bubble = this.makeBubble(id, chosen);
+    if (this.wave?.early && chosen === 'normal') {
+      bubble.earlyBonusUntil = this.physics.isPickable(id) ? this.elapsed + 10 : Infinity;
+    }
+    this.bubbles.set(id, bubble);
     if (this.wave && BUBBLE_INFO[chosen].role === 'hazard') this.wave.hazardUsed = true;
     return true;
   }
@@ -118,7 +135,8 @@ export class GameSession {
     const result: AnswerResult = {correct, id: bubble.id, x: body.x, y: body.y, record, removed: []};
     if (correct) {
       bubble.pendingMistakeSplit = false; bubble.mistakeSplitRetryAt = 0;
-      this.correct++; this.combo++; this.score += bubble.kind === 'gold' ? 30 : 10;
+      if (this.bonusSeconds(bubble) > 1e-9) result.doublePoints = true;
+      this.correct++; this.combo++; this.score += result.doublePoints ? 20 : bubble.kind === 'gold' ? 30 : 10;
       if (bubble.kind === 'boss' && bubble.stagesRemaining > 1) {
         bubble.stagesRemaining--;
         bubble.question = this.nextBossQuestion(bubble.question);
@@ -230,6 +248,9 @@ export class GameSession {
         }
       }
       for (const bubble of [...this.bubbles.values()]) {
+        if (bubble.earlyBonusUntil === Infinity && this.physics.isPickable(bubble.id)) {
+          bubble.earlyBonusUntil = this.elapsed + 10;
+        }
         if (bubble.pendingMistakeSplit) {
           if (this.elapsed >= bubble.mistakeSplitRetryAt) this.tryMistakeSplit(bubble);
           continue;
@@ -267,22 +288,34 @@ export class GameSession {
     if (this.blockedClock > 0 && this.physics.findSpawnPosition(WORLD.radius, () => .5) !== null) this.blockedClock = 0;
     if (this.freezeRemaining > 0) {this.freezeRemaining = Math.max(0, this.freezeRemaining - dt); return;}
     this.spawnClock += dt;
-    if (!this.wave && this.spawnClock >= this.config.interval) {
-      this.spawnClock = 0; this.waveNumber++;
-      this.wave = {remaining: endlessWaveSize(this.level, this.waveNumber), delay: 0, hazardUsed: false};
-    }
-    if (!this.wave) return;
-    this.wave.delay = Math.max(0, this.wave.delay - dt);
-    if (this.wave.delay > 0) return;
-    if (!this.spawn()) {
-      this.blockedClock += dt;
-      this.wave = null; // No accumulating retry queue or burst when space returns.
+    if (!this.wave) {
+      if (this.spawnClock >= this.config.interval) this.startEndlessWave(false, dt);
       return;
     }
+    this.wave.delay = Math.max(0, this.wave.delay - dt);
+    if (this.wave.delay === 0) this.emitEndlessBall(dt);
+  }
+  private startEndlessWave(early: boolean, blockedTime = 0): boolean {
+    this.wave = {remaining: endlessWaveSize(this.level, this.waveNumber + 1), delay: 0, hazardUsed: false, early};
+    const spawned = this.emitEndlessBall(blockedTime);
+    if (spawned || !early) {
+      this.spawnClock = 0;
+      this.waveNumber++;
+    }
+    return spawned;
+  }
+  private emitEndlessBall(blockedTime: number): boolean {
+    const wave = this.wave!;
+    if (!this.spawn()) {
+      this.blockedClock += blockedTime;
+      this.wave = null; // No accumulating retry queue or burst when space returns.
+      return false;
+    }
     this.blockedClock = 0;
-    this.wave.remaining--;
-    if (this.wave.remaining <= 0) this.wave = null;
-    else this.wave.delay = .3;
+    wave.remaining--;
+    if (wave.remaining <= 0) this.wave = null;
+    else wave.delay = .3;
+    return true;
   }
   private autoSelectOnlyBubble() {
     if (this.status !== 'playing' || this.selectedId !== null || this.bubbles.size !== 1) return;
