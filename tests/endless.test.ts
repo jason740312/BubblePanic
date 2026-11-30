@@ -23,6 +23,25 @@ function clear(g: GameSession) { g.physics.clear(); g.bubbles.clear(); g.selecte
 afterEach(() => {for (const g of sessions.splice(0)) g.destroy(); vi.restoreAllMocks();});
 
 describe('endless progression and waves', () => {
+  it('introduces the next endless ball at four seconds while timed and practice initial speeds stay unchanged', () => {
+    const endless = new GameSession('endless', {...settings, level: 1}, 41);
+    const challenge = new GameSession('challenge', {...settings, level: 1}, 41);
+    const practice = new GameSession('practice', {...settings, level: 1}, 41);
+    sessions.push(endless, challenge, practice);
+    expect(endless.physics.getBubbles().every(b => Math.abs(b.vy - 150) < .001)).toBe(true);
+    expect(challenge.physics.getBubbles().every(b => Math.abs(b.vy - 120) < .001)).toBe(true);
+    expect(practice.physics.getBubbles().every(b => Math.abs(b.vy - 120) < .001)).toBe(true);
+
+    advance(endless,3.99); advance(challenge,3.99);
+    expect(endless.bubbles.size).toBe(3); expect(challenge.bubbles.size).toBe(3);
+    advance(endless,.03); advance(challenge,.03);
+    expect(endless.bubbles.size).toBe(4); expect(challenge.bubbles.size).toBe(3);
+    expect([...endless.bubbles.values()].at(-1)!.born).toBeCloseTo(4,1);
+    advance(challenge,.8); expect(challenge.bubbles.size).toBe(4);
+    expect(endless.physics.diagnostics().maxPenetration).toBeLessThan(.001);
+    expect(endless.physics.diagnostics().boundsViolation).toBeLessThan(.001);
+  });
+
   it('survives ten minutes of real spawning and answers with consistent identities and safe geometry', () => {
     // No forced spawns, counter edits or board clearing: only normal player actions.
     const g = new GameSession('endless', settings, 20261130);
@@ -69,7 +88,7 @@ describe('endless progression and waves', () => {
   }, 20000);
 
   it('starts at level one regardless of challenge speed and levels after ten actual correct answers', () => {
-    const g = empty(); expect(g.level).toBe(1); expect(g.config.interval).toBe(4.8);
+    const g = empty(); expect(g.level).toBe(1); expect(g.config.interval).toBe(4);
     const first = add(g); g.select(first.id);
     for (let retry = 0; retry < 4; retry++) g.answer(-1);
     expect(g.levelProgress).toBe(0);
@@ -95,7 +114,7 @@ describe('endless progression and waves', () => {
 
   it('uses the agreed interval steps, cumulative unlocks, wave patterns and pressure cap', () => {
     expect([1,2,3,4,5,6,7,8,9,10,11,24,1000].map(n => endlessConfig(n).interval))
-      .toEqual([4.8,4.2,4.2,4.2,4.2,3.6,3.6,3.6,3.6,3.6,3.5,2.2,2.2]);
+      .toEqual([4,3.8,3.8,3.8,3.8,3.6,3.6,3.6,3.6,3.6,3.5,2.2,2.2]);
     expect([1,2,3,4].map(n => endlessWaveSize(4,n))).toEqual([1,1,1,2]);
     expect([1,2,3,4].map(n => endlessWaveSize(8,n))).toEqual([1,2,1,2]);
     expect([1,2,3,4].map(n => endlessWaveSize(10,n))).toEqual([2,2,2,2]);
@@ -254,9 +273,16 @@ describe('special bubble distribution and effects', () => {
     expect(g.records[2].responseMs).toBeLessThan(400); expect(g.correct).toBe(2); expect(g.score).toBe(20);
   });
 
-  it('a fast bubble starts faster while normal gravity and unrelated balls remain unchanged', () => {
+  it('keeps the faster endless base speed at later levels and applies the fast-ball multiplier on top', () => {
     const g = empty(), normal = add(g,'normal',180), fast = add(g,'fast',620);
+    expect(g.physics.getBubble(normal.id)!.vy).toBeCloseTo(150,6);
+    expect(g.physics.getBubble(fast.id)!.vy).toBeCloseTo(240,6);
     expect(g.physics.getBubble(fast.id)!.vy / g.physics.getBubble(normal.id)!.vy).toBeCloseTo(1.6,6);
+    clear(g); g.correct = 240;
+    const laterNormal = add(g,'normal',180), laterFast = add(g,'fast',620);
+    expect(g.config.speed).toBe(1.5);
+    expect(g.physics.getBubble(laterNormal.id)!.vy).toBeCloseTo(150,6);
+    expect(g.physics.getBubble(laterFast.id)!.vy).toBeCloseTo(240,6);
   });
 
   it('a split replaces its selected parent with two ordinary, non-overlapping new questions exactly once', () => {

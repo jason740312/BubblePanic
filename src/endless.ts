@@ -21,9 +21,9 @@ export const unlockedKinds = (level: number): BubbleKind[] => ENDLESS_UNLOCKS.fi
 export const newlyUnlockedKinds = (level: number): BubbleKind[] => [...(ENDLESS_UNLOCKS.find(unlock => level === unlock.level)?.kinds ?? [])];
 
 export function endlessConfig(level: number) {
-  const interval = level <= 1 ? 4.8 : level <= 5 ? 4.2 : level <= 10 ? 3.6 : Math.max(2.2, Math.round((3.6 - (level - 10) * .1) * 10) / 10);
+  const interval = level <= 1 ? 4 : level <= 5 ? 3.8 : level <= 10 ? 3.6 : Math.max(2.2, Math.round((3.6 - (level - 10) * .1) * 10) / 10);
   const pairs = ENDLESS_UNLOCKS.filter(unlock => level >= unlock.level).length;
-  return {interval, speed: 1.2, special: pairs ? .16 + pairs * .04 : 0};
+  return {interval, speed: 1.5, special: pairs ? .16 + pairs * .04 : 0};
 }
 
 /** Wave numbers start at one; unlock waves retain their previous pressure. */
