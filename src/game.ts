@@ -4,8 +4,9 @@ import { BUBBLE_INFO, chooseEndlessKind, endlessConfig, endlessLevel, endlessWav
 
 export type Mode = 'challenge' | 'practice' | 'endless';
 export type Status = 'playing' | 'paused' | 'won' | 'lost' | 'finished';
+export type MistakeState = 'none' | 'warning' | 'pending' | 'protected';
 export interface Settings { level: number; pool: Pool; input: 'choice' | 'number' }
-export interface Bubble { id: number; question: Question; special: boolean; kind: BubbleKind; stagesRemaining: number; born: number; growAt: number; splitAt: number; targetRadius: number; attempts: number; hintUsed: boolean; color: number }
+export interface Bubble { id: number; question: Question; special: boolean; kind: BubbleKind; stagesRemaining: number; born: number; growAt: number; splitAt: number; targetRadius: number; attempts: number; hintUsed: boolean; color: number; pendingMistakeSplit: boolean; mistakeSplitRetryAt: number; mistakeSplitImmune: boolean }
 export interface AnswerRecord { questionId: string; correct: boolean; firstAttempt: boolean; responseMs: number; hintUsed: boolean }
 export interface RemovedBubble { id: number; x: number; y: number }
 export interface AnswerResult { correct: boolean; id: number; x: number; y: number; record: AnswerRecord; removed: RemovedBubble[]; effect?: BubbleKind; levelUp?: {level: number; unlocked: BubbleKind[]} }
@@ -39,6 +40,7 @@ export class GameSession {
   private dangerActive = false;
   private waveNumber = 0;
   private wave: {remaining: number; delay: number; hazardUsed: boolean} | null = null;
+  private splitBursts: RemovedBubble[] = [];
   private readonly baseConfig: typeof LEVELS[number];
 
   constructor(readonly mode: Mode, readonly settings: Settings, seed = Date.now(), readonly learning: Learning = {}) {
@@ -66,6 +68,17 @@ export class GameSession {
     return {spawnRemaining, spawnProgress, spawnState, spawnCount, freezeRemaining: this.freezeRemaining};
   }
   get selected() { return this.selectedId === null ? undefined : this.bubbles.get(this.selectedId); }
+  mistakeState(bubble: Bubble | undefined = this.selected): MistakeState {
+    if (!bubble) return 'none';
+    if (bubble.pendingMistakeSplit) return 'pending';
+    if (bubble.mistakeSplitImmune) return 'protected';
+    return this.mode === 'endless' && this.level >= 10 && bubble.attempts >= 2 ? 'warning' : 'none';
+  }
+  consumeSplitBursts(): RemovedBubble[] {
+    const bursts = this.splitBursts;
+    this.splitBursts = [];
+    return bursts;
+  }
   spawn(x?: number, y = WORLD.radius + 4, kind?: BubbleKind): boolean {
     const position = x ?? this.physics.findSpawnPosition(WORLD.radius, this.random);
     if (position === null) return false;
@@ -81,7 +94,7 @@ export class GameSession {
     return true;
   }
   private makeBubble(id: number, kind: BubbleKind): Bubble {
-    return {id, question: makeQuestion(this.settings.pool, this.random, this.learning), special: kind === 'grow', kind, stagesRemaining: kind === 'boss' ? 2 : 1, born: this.elapsed, growAt: this.elapsed + 6, splitAt: this.elapsed + 8, targetRadius: WORLD.radius, attempts: 0, hintUsed: false, color: Math.floor(this.random() * 5)};
+    return {id, question: makeQuestion(this.settings.pool, this.random, this.learning), special: kind === 'grow', kind, stagesRemaining: kind === 'boss' ? 2 : 1, born: this.elapsed, growAt: this.elapsed + 6, splitAt: this.elapsed + 8, targetRadius: WORLD.radius, attempts: 0, hintUsed: false, color: Math.floor(this.random() * 5), pendingMistakeSplit: false, mistakeSplitRetryAt: 0, mistakeSplitImmune: false};
   }
   select(id: number): boolean {
     if (this.status !== 'playing' || !this.bubbles.has(id)) return false;
@@ -104,6 +117,7 @@ export class GameSession {
     this.records.push(record); bubble.attempts++; this.answerClock = 0;
     const result: AnswerResult = {correct, id: bubble.id, x: body.x, y: body.y, record, removed: []};
     if (correct) {
+      bubble.pendingMistakeSplit = false; bubble.mistakeSplitRetryAt = 0;
       this.correct++; this.combo++; this.score += bubble.kind === 'gold' ? 30 : 10;
       if (bubble.kind === 'boss' && bubble.stagesRemaining > 1) {
         bubble.stagesRemaining--;
@@ -125,11 +139,35 @@ export class GameSession {
       }
     } else {
       this.incorrect++; this.combo = 0;
-      bubble.targetRadius = Math.min(WORLD.maxRadius, Math.max(body.radius, bubble.targetRadius) * 1.2);
-      this.physics.growBubble(bubble.id, bubble.targetRadius);
+      if (!bubble.pendingMistakeSplit) {
+        if (this.mode === 'endless' && this.level >= 10 && bubble.attempts >= 3 && !bubble.mistakeSplitImmune) {
+          bubble.pendingMistakeSplit = true;
+          this.tryMistakeSplit(bubble);
+        } else {
+          bubble.targetRadius = Math.min(WORLD.maxRadius, Math.max(body.radius, bubble.targetRadius) * 1.2);
+          this.physics.growBubble(bubble.id, bubble.targetRadius);
+        }
+      }
       this.practiceFeedback = .65;
     }
     return result;
+  }
+  private tryMistakeSplit(bubble: Bubble) {
+    const body = this.physics.getBubble(bubble.id);
+    const childIds = [this.nextId, this.nextId + 1, this.nextId + 2];
+    if (!body || !this.physics.splitBubbleInto(bubble.id, childIds, WORLD.radius)) {
+      bubble.mistakeSplitRetryAt = this.elapsed + .5;
+      return;
+    }
+    this.nextId += childIds.length;
+    this.bubbles.delete(bubble.id);
+    if (this.selectedId === bubble.id) this.selectedId = null;
+    for (const id of childIds) {
+      const child = this.makeBubble(id, 'normal');
+      child.mistakeSplitImmune = true;
+      this.bubbles.set(id, child);
+    }
+    this.splitBursts.push({id: bubble.id, x: body.x, y: body.y});
   }
   private nextBossQuestion(previous: Question): Question {
     for (let attempt = 0; attempt < 16; attempt++) {
@@ -192,6 +230,10 @@ export class GameSession {
         }
       }
       for (const bubble of [...this.bubbles.values()]) {
+        if (bubble.pendingMistakeSplit) {
+          if (this.elapsed >= bubble.mistakeSplitRetryAt) this.tryMistakeSplit(bubble);
+          continue;
+        }
         if (bubble.special && this.elapsed >= bubble.growAt) {
           const radius = this.physics.getBubble(bubble.id)?.radius ?? bubble.targetRadius;
           bubble.targetRadius = Math.min(WORLD.maxRadius, Math.max(radius, bubble.targetRadius) * 1.23);
@@ -247,5 +289,5 @@ export class GameSession {
     const id = this.bubbles.keys().next().value!;
     if (this.physics.isPickable(id)) this.select(id);
   }
-  destroy() { this.physics.destroy(); this.bubbles.clear(); this.wave = null; this.status = 'finished'; }
+  destroy() { this.physics.destroy(); this.bubbles.clear(); this.wave = null; this.splitBursts = []; this.status = 'finished'; }
 }

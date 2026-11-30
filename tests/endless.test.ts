@@ -112,9 +112,24 @@ describe('endless progression and waves', () => {
     expect(result.levelUp).toEqual({level: 3, unlocked: ['freeze', 'grow']});
   });
 
+  it.each([9, 10, 19, 20, 29, 39, 49, 59])('preserves the current countdown proportion when leaving level %i', level => {
+    const g = empty(); g.correct = level * 10 - 1;
+    const bubble = add(g); advance(g, 1);
+    const before = g.spawnStatus;
+    answer(g, bubble.id);
+    expect(g.level).toBe(level + 1);
+    expect(g.spawnStatus.spawnProgress).toBeCloseTo(before.spawnProgress, 8);
+    expect(g.spawnStatus.spawnRemaining / before.spawnRemaining)
+      .toBeCloseTo(endlessConfig(level + 1).interval / endlessConfig(level).interval, 8);
+  });
+
   it('uses the agreed interval steps, cumulative unlocks, wave patterns and pressure cap', () => {
-    expect([1,2,3,4,5,6,7,8,9,10,11,24,1000].map(n => endlessConfig(n).interval))
-      .toEqual([4,3.8,3.8,3.8,3.8,3.6,3.6,3.6,3.6,3.6,3.5,2.2,2.2]);
+    expect([1,2,3,4,5,6,7,8,9].map(n => endlessConfig(n).interval))
+      .toEqual([4,3.8,3.8,3.8,3.8,3.6,3.6,3.6,3.6]);
+    for (const [first, interval] of [[10,3.24],[20,2.916],[30,2.6244],[40,2.36196],[50,2.2],[990,2.2]]) {
+      for (let level = first; level < first + 10; level++) expect(endlessConfig(level).interval).toBeCloseTo(interval, 10);
+    }
+    expect(endlessConfig(1000).interval).toBe(2.2);
     expect([1,2,3,4].map(n => endlessWaveSize(4,n))).toEqual([1,1,1,2]);
     expect([1,2,3,4].map(n => endlessWaveSize(8,n))).toEqual([1,2,1,2]);
     expect([1,2,3,4].map(n => endlessWaveSize(10,n))).toEqual([2,2,2,2]);
@@ -127,7 +142,7 @@ describe('endless progression and waves', () => {
 
   it('spaces a two-ball wave by 0.3 seconds and freezes both countdowns while paused', () => {
     const g = empty(); g.correct = 90;
-    advance(g, 3.61);
+    advance(g, 3.25);
     expect(g.bubbles.size).toBe(1); expect(g.spawnStatus.spawnCount).toBe(1);
     advance(g, .2); expect(g.bubbles.size).toBe(1);
     g.pause(); const state = g.spawnStatus, bodies = g.physics.getBubbles();
@@ -218,7 +233,7 @@ describe('special bubble distribution and effects', () => {
 
   it('freezes a pending second ball without stopping timed growth or creating a catch-up burst', () => {
     const g = empty(); g.correct = 90;
-    advance(g,3.61); expect(g.bubbles.size).toBe(1);
+    advance(g,3.25); expect(g.bubbles.size).toBe(1);
     const pendingDelay = g.spawnStatus.spawnRemaining;
     const grow = add(g,'grow',180,350); grow.growAt = g.elapsed + .1;
     answer(g,add(g,'freeze',620,350).id);

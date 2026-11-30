@@ -106,30 +106,62 @@ export class PhysicsWorld {
 
   /** Replace one ball only when two nearby, fully visible circles fit safely. */
   splitBubble(id: number, firstId: number, secondId: number, radius: number): boolean {
+    return this.splitBubbleInto(id, [firstId, secondId], radius);
+  }
+
+  /** Replace a parent atomically; crowded splits wait without disturbing it. */
+  splitBubbleInto(id: number, childIds: readonly number[], radius: number): boolean {
     const parent = this.balls.get(id);
-    if (!parent || ![firstId, secondId, radius].every(Number.isFinite) || radius <= 0
-      || firstId === secondId || this.balls.has(firstId) || this.balls.has(secondId)) return false;
-    const offset = radius + CONTACT_GAP;
-    for (const angle of [0, Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3, Math.PI / 2]) {
-      const dx = Math.cos(angle) * offset, dy = Math.sin(angle) * offset;
-      const marginX = radius + Math.abs(dx), marginY = radius + Math.abs(dy);
-      if (marginX * 2 > this.width || marginY * 2 > this.height) continue;
-      const x = Math.max(marginX, Math.min(this.width - marginX, parent.body.position.x));
-      const y = Math.max(marginY, Math.min(this.height - marginY, parent.body.position.y));
+    if (!parent || !Number.isFinite(id) || !Number.isFinite(radius) || radius <= 0
+      || (childIds.length !== 2 && childIds.length !== 3) || new Set(childIds).size !== childIds.length
+      || childIds.some(childId => !Number.isFinite(childId) || this.balls.has(childId))) return false;
+    const angles = childIds.length === 2
+      ? [0, Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3, Math.PI / 2]
+      : Array.from({length: 8}, (_, index) => index * Math.PI / 12);
+    const offset = childIds.length === 2 ? radius + CONTACT_GAP : (2 * radius + 2 * CONTACT_GAP) / Math.sqrt(3);
+    for (const angle of angles) {
+      const offsets = childIds.length === 2
+        ? [-1, 1].map(sign => ({x: sign * Math.cos(angle) * offset, y: sign * Math.sin(angle) * offset}))
+        : childIds.map((_, index) => {
+          const direction = angle + index * 2 * Math.PI / childIds.length;
+          return {x: Math.cos(direction) * offset, y: Math.sin(direction) * offset};
+        });
+      const minX = radius - Math.min(...offsets.map(p => p.x));
+      const maxX = this.width - radius - Math.max(...offsets.map(p => p.x));
+      const minY = radius - Math.min(...offsets.map(p => p.y));
+      const maxY = this.height - radius - Math.max(...offsets.map(p => p.y));
+      if (minX > maxX || minY > maxY) continue;
+      const x = Math.max(minX, Math.min(maxX, parent.body.position.x));
+      const y = Math.max(minY, Math.min(maxY, parent.body.position.y));
       // Do not rescue a blocked parent by relocating its children across the board.
       if (Math.hypot(x - parent.body.position.x, y - parent.body.position.y) > radius + CONTACT_GAP) continue;
-      const positions = [{x: x - dx, y: y - dy}, {x: x + dx, y: y + dy}];
-      if (!positions.every(p => this.fits(p.x, p.y, radius, id))) continue;
+      const positions = offsets.map(p => ({x: x + p.x, y: y + p.y}));
+      if (!positions.every((p, index) => p.x >= radius && p.x <= this.width - radius
+        && p.y >= radius && p.y <= this.height - radius && this.fits(p.x, p.y, radius, id)
+        && positions.slice(index + 1).every(other => Math.hypot(p.x - other.x, p.y - other.y) >= 2 * radius + CONTACT_GAP))) continue;
       const velocity = Body.getVelocity(parent.body);
-      this.removeBubble(id);
-      const first = this.addBubble(firstId, positions[0].x, positions[0].y, radius);
-      const second = first && this.addBubble(secondId, positions[1].x, positions[1].y, radius);
-      if (!second) {
-        this.removeBubble(firstId);
-        this.balls.set(id, parent); Composite.add(this.engine.world, parent.body);
+      const originalBalls = [...this.balls.entries()];
+      // Detach without waking neighbours until every child has been installed.
+      Composite.remove(this.engine.world, parent.body);
+      this.balls.delete(id);
+      let complete = false;
+      try {
+        complete = childIds.every((childId, index) => this.addBubble(childId, positions[index].x, positions[index].y, radius));
+        if (complete) for (const childId of childIds) Body.setVelocity(this.balls.get(childId)!.body, velocity);
+      } catch {
+        complete = false;
+      }
+      if (!complete) {
+        for (const childId of childIds) {
+          const child = this.balls.get(childId);
+          if (child) Composite.remove(this.engine.world, child.body);
+        }
+        this.balls.clear();
+        for (const [originalId, ball] of originalBalls) this.balls.set(originalId, ball);
+        Composite.add(this.engine.world, parent.body);
         return false;
       }
-      for (const childId of [firstId, secondId]) Body.setVelocity(this.balls.get(childId)!.body, velocity);
+      for (const ball of this.balls.values()) Sleeping.set(ball.body, false);
       return true;
     }
     return false;

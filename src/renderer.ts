@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
-import { GameSession, WORLD } from './game';
+import { GameSession, WORLD, type MistakeState } from './game';
 import type { BubbleKind } from './endless';
 import { createSpecialBubbleCanvas, SPECIAL_BUBBLE_ART, type SpecialBubbleKind } from './bubble-art';
 
@@ -9,8 +9,8 @@ const PALETTE = [
   ['#ffe8a9', '#eccd7f', '#aa8b41'],
 ];
 type BallView = {
-  container: Container; sprite: Sprite; text: Text; ring: Graphics; badge: Text;
-  kind: BubbleKind | null; radius: number; selected: boolean;
+  container: Container; sprite: Sprite; text: Text; ring: Graphics; badge: Text; warning: Graphics;
+  kind: BubbleKind | null; radius: number; selected: boolean; mistake: MistakeState;
 };
 type Particle = { graphic: Graphics; x: number; y: number; vx: number; vy: number; life: number; maxLife: number };
 
@@ -69,9 +69,10 @@ export class GameRenderer {
         const sprite = new Sprite(); sprite.anchor.set(.5);
         const text = new Text({text: data.question.prompt, style: {fontFamily: 'Arial, sans-serif', fontSize: 36, fontWeight: '700', fill: '#40374f', align: 'center'}}); text.anchor.set(.5);
         const ring = new Graphics();
+        const warning = new Graphics();
         const badge = new Text({text: '', style: {fontFamily: 'sans-serif', fontSize: 20, fontWeight: '700', fill: '#734929'}}); badge.anchor.set(.5);
-        container.addChild(sprite, text, badge, ring); this.balls.addChild(container);
-        view = {container, sprite, text, ring, badge, kind: null, radius: 0, selected: false}; this.views.set(b.id, view);
+        container.addChild(sprite, warning, text, badge, ring); this.balls.addChild(container);
+        view = {container, sprite, text, ring, badge, warning, kind: null, radius: 0, selected: false, mistake: 'none'}; this.views.set(b.id, view);
       }
       view.container.position.set(b.x, b.y);
       const appearanceChanged = view.kind !== kind || view.radius !== b.radius;
@@ -88,6 +89,20 @@ export class GameRenderer {
       // A boss keeps its ball ID while moving on to a new question.
       if (view.text.text !== data.question.prompt) view.text.text = data.question.prompt;
       const selected = game.selectedId === b.id;
+      const mistake = game.mistakeState(data);
+      if (appearanceChanged || view.selected !== selected || view.mistake !== mistake) {
+        view.warning.clear();
+        if (mistake === 'warning' || mistake === 'pending') {
+          const color = mistake === 'pending' ? '#b05264' : '#b47b1d';
+          // A steady inset frame and triangle keep the equation/icon/name unobscured.
+          view.warning.circle(0, 0, b.radius - (selected ? 10 : 3)).stroke({color, width: 4});
+          const x = b.radius * .58, y = -b.radius * .58, unit = b.radius / 60;
+          view.warning.poly([x, y - 10 * unit, x + 10 * unit, y + 8 * unit, x - 10 * unit, y + 8 * unit])
+            .fill('#fff6d5').stroke({color, width: 2.5 * unit, join: 'round'});
+          view.warning.moveTo(x, y - 3.5 * unit).lineTo(x, y + 1 * unit).stroke({color, width: 2.5 * unit, cap: 'round'});
+          view.warning.circle(x, y + 4.5 * unit, 1.4 * unit).fill(color);
+        }
+      }
       if (appearanceChanged || view.selected !== selected) {
         view.ring.clear();
         if (selected) {
@@ -99,10 +114,10 @@ export class GameRenderer {
       const countdown = kind === 'grow' ? Math.max(1, Math.ceil(data.growAt - game.elapsed))
         : kind === 'split' ? Math.max(0, Math.ceil(data.splitAt - game.elapsed)) : undefined;
       const badge = !art ? '' : kind === 'boss' ? `${art.name}${data.stagesRemaining}`
-        : countdown !== undefined ? `${art.name}${countdown}` : art.name;
+        : countdown !== undefined ? mistake === 'pending' ? '待分裂' : `${art.name}${countdown}` : art.name;
       // Only changing countdown digits regenerate text; icons/patterns are shared textures.
       if (view.badge.text !== badge) view.badge.text = badge;
-      view.kind = kind; view.radius = b.radius; view.selected = selected;
+      view.kind = kind; view.radius = b.radius; view.selected = selected; view.mistake = mistake;
     }
     for (const [id, view] of this.views) if (!active.has(id)) {view.container.destroy({children: true}); this.views.delete(id);}
     this.dangerLine.clear();

@@ -1,5 +1,6 @@
 import './style.css';
-import { BUBBLE_INFO, type BubbleKind } from './endless';
+import { BUBBLE_INFO, endlessConfig, type BubbleKind } from './endless';
+import type { MistakeState } from './game';
 
 type Mode = 'challenge' | 'practice' | 'endless';
 type BoardMode = 'challenge' | 'endless';
@@ -117,6 +118,7 @@ export class UI {
               <p class="question-caption">這個答案是多少呢？</p>
               <h2 id="question-prompt" class="question-prompt"></h2>
               <p id="question-type" class="question-type" hidden></p>
+              <p id="mistake-notice" class="mistake-notice" role="status" aria-live="polite" hidden></p>
               <div class="answer-divider"><span>選一個答案</span></div>
               <div id="answer-options" class="answer-options"></div>
               <div id="number-answer" class="number-answer" hidden>
@@ -216,6 +218,7 @@ export class UI {
     // New questions start at their heading even after the previous hint was scrolled.
     this.root.querySelector<HTMLElement>('.answer-panel')!.scrollTop = 0;
     this.questionOpen = true;
+    this.updateMistakeState('none');
     this.hint = hint;
     this.numberValue = '';
     this.get('idle-question').hidden = true;
@@ -250,6 +253,7 @@ export class UI {
 
   clearQuestion() {
     this.questionOpen = false;
+    this.updateMistakeState('none');
     this.get('idle-question').hidden = false;
     this.get('active-question').hidden = true;
     this.get('answer-heading').textContent = '輪到你囉';
@@ -285,16 +289,44 @@ export class UI {
   }
 
   showUnlock(level: number, kinds: BubbleKind[]) {
-    if (!kinds.length) return;
+    const interval = endlessConfig(level).interval;
+    const faster = level >= 10 && level % 10 === 0 && interval < endlessConfig(level - 1).interval;
+    if (!kinds.length && level !== 10 && !faster) return;
     clearTimeout(this.unlockTimer);
     const notice = this.get('unlock-notice'); notice.replaceChildren();
-    const title = document.createElement('strong'); title.textContent = `Lv.${level} · 新朋友登場！`; notice.append(title);
+    const title = document.createElement('strong');
+    title.textContent = `Lv.${level} · ${kinds.length ? '新朋友登場！' : level === 10 ? '新挑戰開始！' : '節奏升級！'}`;
+    notice.append(title);
     for (const kind of kinds) {
       const info = BUBBLE_INFO[kind], line = document.createElement('span');
       line.textContent = `${info.symbol} ${info.label}：${info.description}`; notice.append(line);
     }
+    if (level === 10) {
+      const rule = document.createElement('span');
+      rule.textContent = '同一顆彩球答錯會膨脹；第3次會變成3顆。第2次有小提示！';
+      notice.append(rule);
+    }
+    if (faster) {
+      const pace = document.createElement('span');
+      pace.textContent = interval === endlessConfig(level + 10).interval ? '進入最快節奏' : '節奏加快10%';
+      notice.append(pace);
+    }
     notice.hidden = false;
     this.unlockTimer = setTimeout(() => {notice.hidden = true;}, 9000);
+  }
+
+  updateMistakeState(state: MistakeState) {
+    const notice = this.get('mistake-notice');
+    if (notice.dataset.state === state) return;
+    const messages: Record<MistakeState, string> = {
+      none: '',
+      warning: '再錯會變成3顆，看看小提示吧！',
+      pending: '等空間變成3顆；答對就能解除分裂！',
+      protected: '這顆小彩球不會再分裂，慢慢想。',
+    };
+    notice.dataset.state = state;
+    notice.textContent = messages[state];
+    notice.hidden = state === 'none';
   }
 
   feedback(message: string, kind: 'good' | 'try') {
