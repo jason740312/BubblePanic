@@ -13,7 +13,7 @@
 
 ## 從原始碼建置
 
-需要 Node.js 24（依 repository 的版本設定）、JDK 21、Android SDK Platform 36、Android Build Tools 36.0.0。相依版本由 `package-lock.json` 及 Gradle Wrapper 固定。
+需要 Node.js 24（依 repository 的版本設定）、Python 3、JDK 21、Android SDK Platform 36、Android Build Tools 36.0.0。相依版本由 `package-lock.json` 及 Gradle Wrapper 固定。
 
 ```sh
 npm ci
@@ -46,7 +46,23 @@ sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
 
 Mac 瀏覽器、Android 模擬器、TCL 實機驗證分開記錄。APK 的簽章／套件檢查可確認封裝有效，不能單獨證明遊戲在實機上的觸控與效能。
 
-本次模擬器使用 Android 14 / API 34、Google APIs arm64、2400 × 1600、200 dpi。模擬器的軟體 GPU 幀率不能作為 Helio G99 真機效能承諾。詳細結果見專案驗證紀錄。
+本次模擬器使用 Android 14 / API 34、Google APIs arm64、2400 × 1600、200 dpi。模擬器使用 Mac 硬體 GPU；其幀率不能作為 Helio G99 真機效能承諾。詳細結果見專案驗證紀錄。
+
+2026-11-30 執行結果：
+
+| 檢查 | 結果 |
+| --- | --- |
+| Release APK、v2/v3 簽章、zipalign、套件識別與 SDK | 通過 |
+| 模擬器首次安裝與原地更新 | 通過；更新保留既有學習紀錄 |
+| 離線冷啟動與遊玩 | 通過；Android active default network 為 none |
+| 點選、答錯膨脹、答對消除與計分 | 通過 |
+| 下一顆彩球倒數、返回鍵暫停 | 通過；暫停畫面相隔 3 秒完全一致 |
+| 背景切換與鎖屏恢復 | 通過；返回後停留在暫停面板 |
+| 完整 60 秒挑戰與高手榜 | 通過；以實際倒數自然完成，沒有注入遊戲狀態 |
+| 練習模式主動結算 | 通過；與挑戰紀錄分開 |
+| TCL NXTPAPER 14 實體裝置 | 未執行；不要求平板連接 Mac |
+
+測試截圖與模擬器內的測試資料僅存在忽略的 `.local/`，不隨 APK 打包或提交。實機的 NXTPAPER 三種顯示模式、音效聽感、發熱與持續遊玩幀率仍需使用者安裝後確認。
 
 Apple Silicon Mac 可用以下方式重開已部署的模擬器：
 

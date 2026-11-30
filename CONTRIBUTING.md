@@ -11,9 +11,7 @@
 
 ## 驗證
 
-目前只有專案骨架，`src/main.ts` 與測試尚未完成，不能宣稱 build 或遊戲測試已通過。
-
-功能實作恢復後建立 GitHub Actions CI，至少執行：
+GitHub Actions CI 已包含純邏輯／物理測試、網頁建置與 Android debug APK 建置。提交前至少執行：
 
 ```sh
 npm ci
@@ -21,7 +19,7 @@ npm test
 npm run build
 ```
 
-CI 啟用時固定 Node/npm 版本，確認 lockfile 可重現安裝，並檢視依賴漏洞報告。初次本機安裝曾回報依賴漏洞，需在功能開發恢復後調查及處理，不使用未檢查的強制升級。
+CI 固定 Node 24.22.3 與 npm 11.19.1，依 lockfile 安裝，並檢查依賴漏洞。初次骨架的 Vitest 3 漏洞已以升級 Vitest 5.1.2 處理；後續升級仍需檢查相容性與測試，不使用未檢查的強制升級。
 
 物理變更須驗證消除底部／中間球後重新堆積、靠牆膨脹、碰撞穿透、生成位置與固定步長。介面變更須驗證大字、觸控目標、答題面板不遮住場地及顯示比例。Android 變更須驗證離線啟動、返回鍵、鎖屏恢復與資料保存。
 
@@ -31,11 +29,12 @@ Mac 瀏覽器測試、Android 模擬器測試及 TCL NXTPAPER 14 實機測試應
 
 - PR 描述包含具體變更、驗證方式與結果、未完成事項。
 - 不因建立 PR 就自動合併；依使用者指示完成審查與合併。
-- 可安裝 APK 在驗證後作為 GitHub Release 附件，版本對應到明確 tag／commit。
+- 正式 APK 由本機 release 腳本簽署並放在 `artifacts/`，另產生 SHA-256。GitHub Actions 提供與正式版套件 ID 分開的 debug APK artifact；本機簽署資料不交給 CI。
+- 發布 GitHub Release 時，將驗證過的正式 APK 作為附件，版本對應到明確 tag／commit。
 - 正式 APK 維持相同 application ID 與簽章，以便後續更新。
 - 簽署金鑰與密碼存放在本機忽略目錄或適當的 Secrets 系統，不提交到 repository；交付時另行說明備份方式。
 - `node_modules`、SDK/JDK、工具快取、建置輸出與 APK 不提交到 Git。
 
 ## 尚未設定的項目
 
-這份文件描述開發約定；目前尚未啟用 GitHub branch protection、required checks 或自動合併規則。待 CI 可執行後再設定適用的 required checks。
+目前未啟用 GitHub branch protection、required checks 或自動合併規則；CI 並不等於這些 repository 設定已啟用。要修改保護規則時另依使用者指示處理。
