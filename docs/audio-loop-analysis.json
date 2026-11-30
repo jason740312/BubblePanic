@@ -1,0 +1,56 @@
+{
+  "source": {
+    "filename": "Steady Pulse.m4a",
+    "sha256": "0ceb212e2609d22a213573a2629cf8fb258b3b3070d48b527e56f3d5ed0abcea",
+    "container_duration_seconds": 73.24,
+    "decoded_duration_seconds": 73.2535,
+    "sample_rate": 48000,
+    "channels": 2,
+    "provenance": "Music file supplied by the user for this game."
+  },
+  "selection": {
+    "estimated_bpm": 105.345,
+    "method": "Spectral-onset periodicity, comparing aligned one-bar chroma/onset windows at 16- and 24-bar distances; then stereo waveform correlation and quiet-boundary search.",
+    "stable_body_reason": "First approximately 8 seconds build in energy; the final approximately 2 seconds fade out. Both are excluded.",
+    "main_start_sample": 568162,
+    "main_end_sample": 3192441,
+    "main_start_seconds": 11.836708333333334,
+    "main_end_seconds": 66.5091875,
+    "tail_source_end_seconds": 68.78741666666667,
+    "approximate_bars": 24,
+    "aligned_chroma_similarity": 0.9196,
+    "aligned_onset_correlation": 0.7531,
+    "crossfade_samples": 109355,
+    "crossfade_seconds": 2.2782291666666667,
+    "crossfade_waveform_correlation": 0.082851342856884,
+    "crossfade_method": "Raised-cosine progress, correlation-compensated equal-power stereo crossfade; no added silence.",
+    "circular_rotation_samples": -876,
+    "circular_rotation_seconds": -0.01825,
+    "playback": "Loop the complete decoded AudioBuffer from 0 to duration. No guard region or loop metadata required."
+  },
+  "asset": {
+    "path": "public/audio/steady-pulse-loop.ogg",
+    "bytes": 850066,
+    "sha256": "47c5db4813395bbf3c85a5f365cd43d192b4b018db555f44cd648576924e697f",
+    "codec": "Vorbis",
+    "sample_rate": 48000,
+    "channels": 2,
+    "samples": 2624279,
+    "duration_seconds": 54.67247916666667,
+    "peak_linear": 0.5879298448562622,
+    "peak_dbfs": -4.613489866556736,
+    "rms_linear": 0.11430038511753082,
+    "rms_dbfs": -18.83904612627866,
+    "seam_step_per_channel": [
+      -0.0045000119134783745,
+      -0.0021536718122661114
+    ],
+    "seam_max_step": 0.0045000119134783745,
+    "seam_step_dbfs": -46.93572672915504,
+    "near_seam_sample_step_p99": 0.07491210848093033,
+    "minimum_10ms_rms_dbfs": -25.23317288208897,
+    "silent_10ms_windows_below_minus60dbfs": 0,
+    "finite_samples": true
+  },
+  "validation_scope": "Objective waveform, rhythm and codec round-trip analysis; no claim of human audition or physical-tablet speaker testing."
+}
