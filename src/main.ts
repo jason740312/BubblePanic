@@ -24,6 +24,7 @@ const safelySave = (operation: Promise<void>) => operation.catch(() => ui.feedba
 
 function showResult() {
   if (!game || resultSaved) return;
+  sounds.resetMotion();
   resultSaved = true;
   void safelySave(store.result({id: sessionId, mode: game.mode, status: game.status, score: game.score, correct: game.correct, incorrect: game.incorrect, time: new Date().toISOString(), name: sessionName, settings: game.settings}));
   ui.showResult({success: game.status === 'won' || game.mode === 'practice', score: game.score, correct: game.correct, incorrect: game.incorrect, mode: game.mode});
@@ -42,7 +43,7 @@ function refreshLearning() {
 }
 function start(mode: Mode) {
   if (!ready) return;
-  saveAbandoned(); game?.destroy(); renderer.clear();
+  saveAbandoned(); game?.destroy(); renderer.clear(); sounds.resetMotion();
   const settings = ui.getSettings() as Settings;
   sessionName = ui.getPlayerName();
   store.data.settings = settings; store.data.playerName = sessionName; void safelySave(store.save());
@@ -51,9 +52,10 @@ function start(mode: Mode) {
   ui.showScreen('game'); ui.clearQuestion(); sounds.unlock(); last = performance.now();
 }
 function pause() {
-  if (game?.status === 'playing') {game.pause(); ui.showPause(); sounds.suspend();}
+  if (game?.status === 'playing') {game.pause(); ui.showPause();}
+  sounds.suspend();
 }
-function home() {saveAbandoned(); game?.destroy(); game = null; renderer.clear(); ui.showScreen('menu'); refreshLearning();}
+function home() {saveAbandoned(); game?.destroy(); game = null; renderer.clear(); sounds.suspend(); sounds.resetMotion(); ui.showScreen('menu'); refreshLearning();}
 function pick(x: number, y: number) {
   if (!game || game.status !== 'playing') return;
   const id = game.physics.pick(x, y);
@@ -78,7 +80,7 @@ root.addEventListener('leaderboard', () => {
   ui.showLeaderboard(store.leaders(settings).map(s => ({name: s.name || '小小高手', score: s.score, correct: s.correct, incorrect: s.incorrect, time: s.time})), label);
 });
 root.addEventListener('leaderboard-close', () => ui.hideOverlay());
-root.addEventListener('sound', () => {sounds.enabled = !sounds.enabled; ui.setSound(sounds.enabled); store.data.sound = sounds.enabled; void safelySave(store.save()); if (!sounds.enabled) sounds.suspend();});
+root.addEventListener('sound', () => {sounds.enabled = !sounds.enabled; ui.setSound(sounds.enabled); store.data.sound = sounds.enabled; void safelySave(store.save()); if (!sounds.enabled) sounds.suspend(); else sounds.unlock();});
 root.addEventListener('hint', () => game?.hint());
 root.addEventListener('answer', event => {
   const now = performance.now(); if (now - lastAnswer < 300) return;
@@ -110,6 +112,7 @@ async function init() {
     const dt = Math.max(0, Math.min(.1, (now - last) / 1000)); last = now;
     if (game) {
       game.advance(dt);
+      sounds.updateMotion(game.physics.getBubbles(), dt, game.motionActive);
       ui.updateHud({remaining: game.remaining, score: game.score, correct: game.correct, danger: game.danger, mode: game.mode, ...game.spawnStatus});
       if (game.status === 'won' || game.status === 'lost') showResult();
     }

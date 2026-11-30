@@ -21,6 +21,26 @@ describe('question engine', () => {
   });
 });
 describe('game session', () => {
+  it('introduces starter balls sooner and faster while preserving safe spawn geometry', () => {
+    const g = new GameSession('challenge', settings, 22);
+    expect(g.physics.getBubbles().every(b => b.vy > 100)).toBe(true);
+    advance(g, 4.7); expect(g.bubbles.size).toBe(3);
+    advance(g, .2); expect(g.bubbles.size).toBe(4);
+    expect(g.spawnStatus.spawnProgress).toBeLessThan(.03);
+    expect(g.physics.diagnostics().maxPenetration).toBeLessThan(.001);
+    g.destroy();
+  });
+  it('only reports motion during actual play or practice growth feedback', () => {
+    const g = new GameSession('practice', settings, 23);
+    expect(g.motionActive).toBe(true);
+    g.select([...g.bubbles.keys()][0]); expect(g.motionActive).toBe(false);
+    g.answer(-1); expect(g.motionActive).toBe(true);
+    g.pause(); expect(g.motionActive).toBe(false);
+    g.resume(); expect(g.motionActive).toBe(true);
+    advance(g, .8); expect(g.motionActive).toBe(false);
+    g.answer(g.selected!.question.answer); expect(g.motionActive).toBe(true);
+    g.finish(); expect(g.motionActive).toBe(false); g.destroy();
+  });
   it('reports the next-ball timer and freezes it during pause or practice thinking', () => {
     const g = new GameSession('challenge', settings, 1); advance(g, 1);
     expect(g.spawnStatus.spawnRemaining).toBeCloseTo(g.config.interval - 1, 1);

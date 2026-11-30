@@ -7,7 +7,7 @@ export interface Settings { level: number; pool: Pool; input: 'choice' | 'number
 export interface Bubble { id: number; question: Question; special: boolean; born: number; growAt: number; targetRadius: number; attempts: number; hintUsed: boolean; color: number }
 export interface AnswerRecord { questionId: string; correct: boolean; firstAttempt: boolean; responseMs: number; hintUsed: boolean }
 export const LEVELS = [
-  {interval: 5.5, speed: 1, special: 0}, {interval: 4.5, speed: 1.2, special: 0},
+  {interval: 4.8, speed: 1.2, special: 0}, {interval: 4.5, speed: 1.2, special: 0},
   {interval: 3.7, speed: 1.4, special: .10}, {interval: 2.8, speed: 1.6, special: .15},
   {interval: 2.1, speed: 1.8, special: .20},
 ];
@@ -42,6 +42,8 @@ export class GameSession {
     this.spawn(180, 170); this.spawn(400, 290); this.spawn(620, 130);
   }
   get remaining() { return Math.max(0, WORLD.duration - this.elapsed); }
+  /** Whether the physical scene is advancing, including brief wrong-answer growth. */
+  get motionActive() { return this.status === 'playing' && !(this.mode === 'practice' && this.selected && this.practiceFeedback <= 0); }
   get spawnStatus(): {spawnRemaining: number; spawnProgress: number; spawnState: 'countdown' | 'thinking' | 'enough' | 'blocked'} {
     const interval = this.mode === 'practice' ? 2 : this.config.interval;
     const spawnRemaining = Math.max(0, interval - this.spawnClock);

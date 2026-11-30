@@ -4,7 +4,8 @@ source "$(dirname "$0")/android-env.sh"
 BUBBLE_ADB="$BUBBLE_ANDROID_SDK/platform-tools/adb"
 BUBBLE_ADB_PORT="${BUBBLE_ADB_PORT:-5038}"
 BUBBLE_SERIAL=emulator-5554
-BUBBLE_APK="${1:-$BUBBLE_REPO/artifacts/BubblePanic-0.3.0.apk}"
+BUBBLE_VERSION="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$BUBBLE_REPO/package.json")"
+BUBBLE_APK="${1:-$BUBBLE_REPO/artifacts/BubblePanic-$BUBBLE_VERSION.apk}"
 if [[ ! -f "$BUBBLE_APK" ]]; then
   echo 'Build the APK first: bash scripts/android-build.sh' >&2
   exit 1
