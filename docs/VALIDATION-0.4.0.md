@@ -17,6 +17,16 @@
 - 控制場景中魔王同一顆球第一次答對後更換不同題目、剩餘 1 題、得 10 分；第二次答對消除並累計 20 分。這是受控特殊球驗證，沒有將它描述成自然遊玩到 Lv.9。
 - 解鎖介紹和魔王說明同時出現時曾擠壓矮視窗的答題區；已改為整欄可捲動，重新視覺確認答案、提示與回饋互不重疊，大字／按鈕保持可操作。
 
+## Android 模擬器
+
+- 專用 Android 14 / API 34、arm64、2400 × 1600 虛擬裝置；active default network 為 none，正式 APK 離線冷啟動與遊玩成功。
+- 從 0.3.3 原地安裝 0.4.0，設定、learning 與正式 leaderboard 完全相同。舊測試環境的 sessions 由 6 筆變為 5 筆，少最後一筆中途離開紀錄；當時主 XML 的修改時間仍是舊值、沒有 `.bak`，現有證據無法判定差異發生時間或原因，因此不將這次升級描述為全部資料逐位元保留。
+- 使用正式 UI 與數字鍵盤實際答對 10 題，Lv.1 升 Lv.2，分數 100、升級題數歸零，最後一顆球自動選取。沒有注入遊戲狀態或修改儲存資料。
+- 背景切換後返回停在暫停面板，主動「完成挑戰」顯示 Lv.2／10 題／100 分；切換兩個高手榜，無限榜正確顯示新紀錄，原挑戰榜分開保留。
+- 主動結算持久化為 `mode:endless`、`status:finished`、`completed:true`、`level:2`；force-stop 冷啟動後 Preferences 與結算當時逐位元相同。
+- 另於 force-stop 後擷取穩定 Preferences，再以同一已簽署 0.4.0 APK 執行 `install -r`，冷啟動後整份 Preferences 逐位元相同，實際 UI 的無限榜仍顯示 Lv.2／10 題／100 分。這項驗證與前述舊版測試紀錄差異分開記錄。
+- logcat 沒有 AndroidRuntime 或 Capacitor JavaScript error；有 WebView fake-index 與 `GL_INVALID_ENUM` 訊息，未觀察到閃退或畫面損壞。此版未重新進行完整配樂擷取，音訊實作與資產沿用已驗證的 0.3.2 基準。
+
 ## APK 封裝
 
 - 版本 0.4.0 / versionCode 400，正式套件 `tw.bubblepanic.playground`，minimum SDK 24、target SDK 36。
