@@ -59,8 +59,8 @@ export class PhysicsWorld {
     this.initialSpeed = 100 * Math.min(3, Math.max(0.25, multiplier || 1));
   }
 
-  addBubble(id: number, x: number, y: number, radius: number): boolean {
-    if (this.balls.has(id) || ![id, x, y, radius].every(Number.isFinite)
+  addBubble(id: number, x: number, y: number, radius: number, speedMultiplier = 1): boolean {
+    if (this.balls.has(id) || ![id, x, y, radius, speedMultiplier].every(Number.isFinite)
       || radius <= 0 || radius * 2 > this.width
       || x - radius < 0 || x + radius > this.width || y + radius > this.height) return false;
     if (!this.fits(x, y, radius)) return false;
@@ -74,7 +74,7 @@ export class PhysicsWorld {
       sleepThreshold: 45,
       label: `bubble-${id}`,
     }, 64);
-    Body.setVelocity(body, { x: 0, y: this.initialSpeed / 60 });
+    Body.setVelocity(body, { x: 0, y: this.initialSpeed * Math.max(.25, Math.min(3, speedMultiplier)) / 60 });
     this.balls.set(id, { id, body, radius, targetRadius: radius });
     Composite.add(this.engine.world, body);
     return true;
@@ -96,6 +96,45 @@ export class PhysicsWorld {
     for (const other of this.balls.values()) Sleeping.set(other.body, false);
   }
 
+  /** Shrinking is gradual too, so released support falls under gravity. */
+  shrinkBubble(id: number, targetRadius: number): void {
+    const ball = this.balls.get(id);
+    if (!ball || !Number.isFinite(targetRadius) || targetRadius <= 0) return;
+    ball.targetRadius = Math.min(ball.radius, targetRadius);
+    for (const other of this.balls.values()) Sleeping.set(other.body, false);
+  }
+
+  /** Replace one ball only when two nearby, fully visible circles fit safely. */
+  splitBubble(id: number, firstId: number, secondId: number, radius: number): boolean {
+    const parent = this.balls.get(id);
+    if (!parent || ![firstId, secondId, radius].every(Number.isFinite) || radius <= 0
+      || firstId === secondId || this.balls.has(firstId) || this.balls.has(secondId)) return false;
+    const offset = radius + CONTACT_GAP;
+    for (const angle of [0, Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3, Math.PI / 2]) {
+      const dx = Math.cos(angle) * offset, dy = Math.sin(angle) * offset;
+      const marginX = radius + Math.abs(dx), marginY = radius + Math.abs(dy);
+      if (marginX * 2 > this.width || marginY * 2 > this.height) continue;
+      const x = Math.max(marginX, Math.min(this.width - marginX, parent.body.position.x));
+      const y = Math.max(marginY, Math.min(this.height - marginY, parent.body.position.y));
+      // Do not rescue a blocked parent by relocating its children across the board.
+      if (Math.hypot(x - parent.body.position.x, y - parent.body.position.y) > radius + CONTACT_GAP) continue;
+      const positions = [{x: x - dx, y: y - dy}, {x: x + dx, y: y + dy}];
+      if (!positions.every(p => this.fits(p.x, p.y, radius, id))) continue;
+      const velocity = Body.getVelocity(parent.body);
+      this.removeBubble(id);
+      const first = this.addBubble(firstId, positions[0].x, positions[0].y, radius);
+      const second = first && this.addBubble(secondId, positions[1].x, positions[1].y, radius);
+      if (!second) {
+        this.removeBubble(firstId);
+        this.balls.set(id, parent); Composite.add(this.engine.world, parent.body);
+        return false;
+      }
+      for (const childId of [firstId, secondId]) Body.setVelocity(this.balls.get(childId)!.body, velocity);
+      return true;
+    }
+    return false;
+  }
+
   step(dtSeconds: number): void {
     if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return;
     // Discard long background gaps instead of simulating a burst on return.
@@ -109,9 +148,11 @@ export class PhysicsWorld {
   private fixedStep(): void {
     const balls = [...this.balls.values()];
     for (const ball of balls) {
-      if (ball.targetRadius > ball.radius) {
-        // A ten-pixel enlargement takes about a quarter of a second.
-        const radius = Math.min(ball.targetRadius, ball.radius + 42 * FIXED_STEP);
+      if (ball.targetRadius !== ball.radius) {
+        // A ten-pixel size change takes about a quarter of a second.
+        const radius = ball.targetRadius > ball.radius
+          ? Math.min(ball.targetRadius, ball.radius + 42 * FIXED_STEP)
+          : Math.max(ball.targetRadius, ball.radius - 42 * FIXED_STEP);
         const factor = radius / ball.radius;
         Body.scale(ball.body, factor, factor);
         ball.radius = radius;
@@ -282,8 +323,9 @@ export class PhysicsWorld {
     return null;
   }
 
-  private fits(x: number, y: number, radius: number): boolean {
+  private fits(x: number, y: number, radius: number, ignoreId?: number): boolean {
     for (const ball of this.balls.values()) {
+      if (ball.id === ignoreId) continue;
       if (Math.hypot(x - ball.body.position.x, y - ball.body.position.y) < radius + ball.radius + CONTACT_GAP) return false;
     }
     return true;

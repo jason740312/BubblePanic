@@ -1,5 +1,6 @@
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { GameSession, WORLD } from './game';
+import { BUBBLE_INFO, type BubbleKind } from './endless';
 
 const PALETTE = [
   ['#d8c8ff', '#b29adc', '#77628e'], ['#ffdbc7', '#f1bda5', '#b77a66'],
@@ -8,6 +9,7 @@ const PALETTE = [
 ];
 type BallView = { container: Container; sprite: Sprite; text: Text; ring: Graphics; badge: Text };
 type Particle = { graphic: Graphics; x: number; y: number; vx: number; vy: number; life: number; maxLife: number };
+const KIND_COLOR: Partial<Record<BubbleKind, number>> = {freeze: 3, shrink: 2, bomb: 1, gold: 4, grow: 4, fast: 1, split: 0, boss: 0};
 
 export class GameRenderer {
   private app = new Application();
@@ -51,11 +53,13 @@ export class GameRenderer {
     const active = new Set<number>();
     if (game) for (const b of game.physics.getBubbles()) {
       const data = game.bubbles.get(b.id); if (!data) continue;
+      const kind: BubbleKind = data.kind === 'normal' && data.special ? 'grow' : data.kind;
+      const info = BUBBLE_INFO[kind];
       active.add(b.id);
       let view = this.views.get(b.id);
       if (!view) {
         const container = new Container();
-        const sprite = new Sprite(this.textures[data.color]); sprite.anchor.set(.5);
+        const sprite = new Sprite(this.textures[KIND_COLOR[kind] ?? data.color]); sprite.anchor.set(.5);
         const text = new Text({text: data.question.prompt, style: {fontFamily: 'Arial, sans-serif', fontSize: 36, fontWeight: '700', fill: '#40374f', align: 'center'}}); text.anchor.set(.5);
         const ring = new Graphics();
         const badge = new Text({text: '', style: {fontFamily: 'sans-serif', fontSize: 20, fontWeight: '700', fill: '#734929'}}); badge.anchor.set(.5);
@@ -65,11 +69,26 @@ export class GameRenderer {
       view.container.position.set(b.x, b.y);
       // Texture has a small transparent margin: the painted edge matches body radius.
       view.sprite.width = view.sprite.height = b.radius * 2 * 260 / 248;
+      // A boss keeps its ball ID while moving on to a new question.
+      view.text.text = data.question.prompt;
       view.text.style.fontSize = Math.max(32, Math.min(48, b.radius * .6)); view.text.y = -b.radius * .13;
       view.ring.clear();
-      if (data.special) view.ring.circle(0, 0, b.radius - 6).stroke({color: '#c68c35', width: 4, alpha: .85});
+      if (kind !== 'normal') {
+        const color = info.role === 'benefit' ? '#458b7d' : '#b37d47';
+        view.ring.circle(0, 0, b.radius - 7).stroke({color, width: 3, alpha: .85});
+        if (info.role === 'benefit') view.ring.circle(0, 0, b.radius - 11).stroke({color, width: 1.5, alpha: .65});
+        // Hazards have four small pips as well as an icon: colour alone is never the cue.
+        else for (const angle of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+          view.ring.circle(Math.cos(angle) * (b.radius - 7), Math.sin(angle) * (b.radius - 7), 3.5).fill(color);
+        }
+      }
       if (game.selectedId === b.id) view.ring.circle(0, 0, b.radius - 3).stroke({color: '#6946a4', width: 5});
-      view.badge.text = data.special ? `◷ ${Math.max(1, Math.ceil(data.growAt - game.elapsed))}` : '';
+      const countdown = kind === 'grow' ? Math.max(1, Math.ceil(data.growAt - game.elapsed))
+        : kind === 'split' ? Math.max(0, Math.ceil(data.splitAt - game.elapsed)) : undefined;
+      view.badge.text = kind === 'normal' ? '' : kind === 'boss' ? `${info.symbol} ${data.stagesRemaining}`
+        : countdown !== undefined ? `${info.symbol} ${countdown}` : info.symbol;
+      view.badge.style.fontSize = Math.max(20, Math.min(28, b.radius * .34));
+      view.badge.style.fill = info.role === 'benefit' ? '#316e62' : '#855b34';
       view.badge.y = -b.radius * .63;
     }
     for (const [id, view] of this.views) if (!active.has(id)) {view.container.destroy({children: true}); this.views.delete(id);}
