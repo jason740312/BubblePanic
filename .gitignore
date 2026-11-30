@@ -4,6 +4,7 @@ dist/
 .local/
 .DS_Store
 artifacts/*.apk
+artifacts/*.apk.*
 artifacts/*.zip
 android/.gradle/
 android/local.properties
