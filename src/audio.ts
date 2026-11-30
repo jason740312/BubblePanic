@@ -1,5 +1,6 @@
 import type { CircleState } from './physics';
 import { MotionAudioTracker } from './motion-audio';
+import { LoopMusic, type MusicLoader } from './music';
 
 type Source = OscillatorNode | AudioBufferSourceNode;
 type Voice = { sources: Source[]; nodes: AudioNode[]; gain: GainNode; filter?: BiquadFilterNode; tone?: OscillatorNode };
@@ -15,8 +16,19 @@ export class Sounds {
   private motion = new Map<MotionKind, Voice>();
   private cues = new Set<Voice>();
   private growthTime = 0;
+  private gameplayActive = false;
+  private music: LoopMusic;
 
-  constructor(private readonly createContext: () => AudioContext = () => new AudioContext()) {}
+  constructor(private readonly createContext: () => AudioContext = () => new AudioContext(), loadMusic?: MusicLoader) {
+    this.music = new LoopMusic(loadMusic);
+  }
+
+  preloadMusic() { return this.music.preload(); }
+  setGameplayActive(active: boolean) {
+    this.gameplayActive = active;
+    this.music.setPlaying(active && this.enabled);
+  }
+  stopMusic() { this.gameplayActive = false; this.music.stop(); }
 
   /** Call from a user gesture only. A denied/missing audio device never stops play. */
   unlock() {
@@ -25,24 +37,30 @@ export class Sounds {
       if (!this.context || this.context.state === 'closed') {
         const c = this.context = this.createContext();
         const master = this.master = c.createGain();
-        master.gain.value = .55;
+        master.gain.value = 1.05;
         const limiter = c.createDynamicsCompressor();
         limiter.threshold.value = -14; limiter.knee.value = 12; limiter.ratio.value = 12;
         limiter.attack.value = .003; limiter.release.value = .15;
         master.connect(limiter); limiter.connect(c.destination);
+        this.music.attach(c, limiter);
         this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
         const data = this.noise.getChannelData(0);
         // Reusable deterministic noise keeps all effects bundled and offline.
         let seed = 183;
         for (let i = 0; i < data.length; i++) {seed = (1664525 * seed + 1013904223) >>> 0; data[i] = seed / 2147483648 - 1;}
       }
-      if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
+      this.music.setPlaying(this.gameplayActive && this.enabled);
+      // Queue resume even while a prior suspend is settling, so a quick toggle
+      // cannot leave a playing game with an accidentally suspended context.
+      void this.context.resume().then(() => this.music.sync()).catch(() => {});
+      if (this.context.state === 'running') this.music.sync();
     } catch { /* Audio is optional; the game remains usable without it. */ }
   }
 
   play(kind: 'pop' | 'try' | 'win') {
     const c = this.context;
     if (!this.enabled || !c || c.state !== 'running') return;
+    if (kind === 'pop' || kind === 'win') this.music.duck(kind);
     if (kind === 'pop') {
       // A rounded, quickly descending cavity resonance: one short "bo", not notes.
       this.tone(740, 135, .145, .24, 0, 'sine');
@@ -70,6 +88,7 @@ export class Sounds {
   resetMotion() { this.tracker.reset(); this.stopMotion(); }
 
   suspend() {
+    this.music.setPlaying(false);
     this.resetMotion();
     // Stopping scheduled cues prevents old notes from replaying after a pause.
     for (const cue of [...this.cues]) this.dispose(cue);
@@ -98,7 +117,7 @@ export class Sounds {
       }
       source.start(); this.motion.set(kind, voice);
     }
-    const volume = kind === 'fall' ? .035 : kind === 'roll' ? .055 : .07;
+    const volume = kind === 'fall' ? .055 : kind === 'roll' ? .085 : .07;
     voice.gain.gain.setTargetAtTime(volume * amount, c.currentTime, .025);
     const frequency = kind === 'fall' ? 650 + 650 * amount : kind === 'roll' ? 180 + 180 * amount : 420 + Math.min(1.5, this.growthTime) * 300;
     voice.filter!.frequency.setTargetAtTime(frequency, c.currentTime, .035);

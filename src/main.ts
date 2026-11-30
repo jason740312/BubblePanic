@@ -24,6 +24,7 @@ const safelySave = (operation: Promise<void>) => operation.catch(() => ui.feedba
 
 function showResult() {
   if (!game || resultSaved) return;
+  sounds.stopMusic();
   sounds.resetMotion();
   resultSaved = true;
   void safelySave(store.result({id: sessionId, mode: game.mode, status: game.status, score: game.score, correct: game.correct, incorrect: game.incorrect, time: new Date().toISOString(), name: sessionName, settings: game.settings}));
@@ -43,19 +44,20 @@ function refreshLearning() {
 }
 function start(mode: Mode) {
   if (!ready) return;
-  saveAbandoned(); game?.destroy(); renderer.clear(); sounds.resetMotion();
+  saveAbandoned(); game?.destroy(); renderer.clear(); sounds.resetMotion(); sounds.stopMusic();
   const settings = ui.getSettings() as Settings;
   sessionName = ui.getPlayerName();
   store.data.settings = settings; store.data.playerName = sessionName; void safelySave(store.save());
   game = new GameSession(mode, settings, Date.now(), store.data.learning);
   lastMode = mode; sessionId = crypto.randomUUID(); resultSaved = false; lastAnswer = 0;
-  ui.showScreen('game'); ui.clearQuestion(); sounds.unlock(); last = performance.now();
+  ui.showScreen('game'); ui.clearQuestion(); sounds.setGameplayActive(true); sounds.unlock(); last = performance.now();
 }
 function pause() {
   if (game?.status === 'playing') {game.pause(); ui.showPause();}
+  sounds.setGameplayActive(false);
   sounds.suspend();
 }
-function home() {saveAbandoned(); game?.destroy(); game = null; renderer.clear(); sounds.suspend(); sounds.resetMotion(); ui.showScreen('menu'); refreshLearning();}
+function home() {saveAbandoned(); game?.destroy(); game = null; renderer.clear(); sounds.stopMusic(); sounds.suspend(); sounds.resetMotion(); ui.showScreen('menu'); refreshLearning();}
 function pick(x: number, y: number) {
   if (!game || game.status !== 'playing') return;
   const id = game.physics.pick(x, y);
@@ -67,7 +69,7 @@ function pick(x: number, y: number) {
 }
 root.addEventListener('start', event => start((event as CustomEvent<Mode>).detail));
 root.addEventListener('pause', pause);
-root.addEventListener('resume', () => { game?.resume(); ui.hideOverlay(); last = performance.now(); sounds.unlock(); });
+root.addEventListener('resume', () => { game?.resume(); ui.hideOverlay(); last = performance.now(); sounds.setGameplayActive(game?.status === 'playing'); sounds.unlock(); });
 root.addEventListener('home', () => {
   if (game?.status === 'playing') {pause(); return;}
   home();
@@ -98,6 +100,7 @@ void App.addListener('backButton', () => {
 });
 
 async function init() {
+  void sounds.preloadMusic();
   await store.load();
   refreshLearning();
   ui.setPlayerName(store.data.playerName);

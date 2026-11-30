@@ -56,7 +56,7 @@ export class UI {
           </a>
           <span class="topbar-tag">小小腦袋，大大冒險</span>
           <div class="toolbar">
-            <button class="icon-button" id="sound-button" aria-label="關閉音效" title="關閉音效">${icon('sound')}</button>
+            <button class="icon-button" id="sound-button" aria-label="關閉音樂與音效" title="關閉音樂與音效">${icon('sound')}</button>
             <button class="icon-button" id="pause-button" aria-label="暫停遊戲" title="暫停遊戲" hidden>${icon('pause')}</button>
           </div>
         </header>
@@ -356,8 +356,8 @@ export class UI {
   setSound(enabled: boolean) {
     const button = this.get('sound-button');
     button.innerHTML = icon(enabled ? 'sound' : 'mute');
-    button.setAttribute('aria-label', enabled ? '關閉音效' : '開啟音效');
-    button.setAttribute('title', enabled ? '關閉音效' : '開啟音效');
+    button.setAttribute('aria-label', enabled ? '關閉音樂與音效' : '開啟音樂與音效');
+    button.setAttribute('title', enabled ? '關閉音樂與音效' : '開啟音樂與音效');
     button.setAttribute('aria-pressed', String(enabled));
   }
 

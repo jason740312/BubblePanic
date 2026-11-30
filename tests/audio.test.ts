@@ -8,6 +8,7 @@ class Param {
   value = 0;
   setValueAtTime = vi.fn(); linearRampToValueAtTime = vi.fn();
   exponentialRampToValueAtTime = vi.fn(); setTargetAtTime = vi.fn();
+  cancelScheduledValues = vi.fn();
 }
 class Node {
   gain = new Param(); frequency = new Param(); Q = new Param();
@@ -22,13 +23,24 @@ class Context {
   suspend = vi.fn(async () => {this.state = 'suspended';});
   createGain = () => new Node(); createBiquadFilter = () => new Node(); createDynamicsCompressor = () => new Node();
   createBuffer = () => ({getChannelData: () => new Float32Array(44100)});
+  decodeAudioData = vi.fn(async () => ({duration: 10}));
   createOscillator = () => {const n = new Node(); this.sources.push(n); return n;};
   createBufferSource = () => {const n = new Node(); this.sources.push(n); return n;};
 }
 const ball = (y: number): CircleState => ({id: 1, x: 100, y, radius: 50, vx: 0, vy: 300, supported: false});
-const setup = () => {const context = new Context(); return {context, sounds: new Sounds(() => context as unknown as AudioContext)};};
+const setup = () => {const context = new Context(); return {context, sounds: new Sounds(() => context as unknown as AudioContext, async () => new ArrayBuffer(8))};};
 
 describe('sound lifecycle', () => {
+  it('uses one sound toggle for music and effects, keeping the music position across mute', async () => {
+    const {context, sounds} = setup(); sounds.setGameplayActive(true); sounds.unlock(); await sounds.preloadMusic();
+    const first = context.sources[0]; expect(first.start).toHaveBeenCalledWith(0, 0);
+    context.currentTime = 3.5; sounds.enabled = false; sounds.suspend();
+    expect(first.stop).toHaveBeenCalledOnce();
+    context.currentTime = 20; sounds.enabled = true; sounds.unlock(); await Promise.resolve();
+    expect(context.sources).toHaveLength(2); expect(context.sources[1].start).toHaveBeenCalledWith(20, 3.5);
+    sounds.stopMusic(); sounds.unlock(); await Promise.resolve();
+    expect(context.sources).toHaveLength(2); expect(context.sources[1].disconnect).toHaveBeenCalledOnce();
+  });
   it('does not unlock from animation frames; stopping motion preserves the answer pop', () => {
     const {context, sounds} = setup();
     sounds.updateMotion([ball(100)], 1 / 60, true); sounds.play('pop');
