@@ -247,7 +247,18 @@ export class PhysicsWorld {
     return this.getBubbles().find(ball => ball.id === id);
   }
 
+  /** A visible part of the circle must lie inside the canvas hit area. */
+  isPickable(id: number): boolean {
+    const ball = this.balls.get(id);
+    if (!ball) return false;
+    const {x, y} = ball.body.position;
+    const dx = x - Math.max(0, Math.min(this.width, x));
+    const dy = y - Math.max(0, Math.min(this.height, y));
+    return dx * dx + dy * dy < ball.radius * ball.radius;
+  }
+
   pick(x: number, y: number): number | null {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > this.width || y < 0 || y > this.height) return null;
     for (const ball of [...this.balls.values()].reverse()) {
       if ((x - ball.body.position.x) ** 2 + (y - ball.body.position.y) ** 2 <= ball.radius ** 2) return ball.id;
     }

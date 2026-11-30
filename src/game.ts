@@ -100,6 +100,8 @@ export class GameSession {
   finish() { if (this.status === 'playing' || this.status === 'paused') this.status = 'finished'; }
   advance(delta: number) {
     if (this.status !== 'playing' || delta <= 0) return;
+    // Select before a practice refill can replace the last-ball opportunity.
+    this.autoSelectOnlyBubble();
     const dt = Math.min(delta, .1);
     if (this.selected) this.answerClock += dt;
     if (this.mode === 'practice' && this.selected && this.practiceFeedback <= 0) return;
@@ -112,6 +114,7 @@ export class GameSession {
   private tick(dt: number) {
     this.practiceFeedback = Math.max(0, this.practiceFeedback - dt);
     this.physics.step(dt);
+    this.autoSelectOnlyBubble();
     const freeze = this.mode === 'practice' && this.selected;
     if (!freeze) {
       this.elapsed += dt;
@@ -141,6 +144,11 @@ export class GameSession {
       if (this.danger >= WORLD.dangerSeconds) this.status = 'lost';
       else if (this.elapsed >= WORLD.duration) this.status = 'won';
     }
+  }
+  private autoSelectOnlyBubble() {
+    if (this.status !== 'playing' || this.selectedId !== null || this.bubbles.size !== 1) return;
+    const id = this.bubbles.keys().next().value!;
+    if (this.physics.isPickable(id)) this.select(id);
   }
   destroy() { this.physics.destroy(); this.bubbles.clear(); this.status = 'finished'; }
 }

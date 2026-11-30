@@ -58,12 +58,15 @@ function pause() {
   sounds.suspend();
 }
 function home() {saveAbandoned(); game?.destroy(); game = null; renderer.clear(); sounds.stopMusic(); sounds.suspend(); sounds.resetMotion(); ui.showScreen('menu'); refreshLearning();}
+function showSelectedQuestion() {
+  const q = game?.selected?.question;
+  if (q && game) ui.showQuestion(q.prompt, game.settings.input === 'choice' ? q.options : null, q.hint);
+}
 function pick(x: number, y: number) {
   if (!game || game.status !== 'playing') return;
   const id = game.physics.pick(x, y);
   if (id !== null && game.select(id)) {
-    const q = game.selected!.question;
-    ui.showQuestion(q.prompt, game.settings.input === 'choice' ? q.options : null, q.hint);
+    showSelectedQuestion();
     sounds.unlock();
   }
 }
@@ -114,7 +117,9 @@ async function init() {
   const loop = (now: number) => {
     const dt = Math.max(0, Math.min(.1, (now - last) / 1000)); last = now;
     if (game) {
+      const selectedBefore = game.selectedId;
       game.advance(dt);
+      if (game.selectedId !== selectedBefore && game.selected) showSelectedQuestion();
       sounds.updateMotion(game.physics.getBubbles(), dt, game.motionActive);
       ui.updateHud({remaining: game.remaining, score: game.score, correct: game.correct, danger: game.danger, mode: game.mode, ...game.spawnStatus});
       if (game.status === 'won' || game.status === 'lost') showResult();
