@@ -1,11 +1,11 @@
 import './style.css';
 import { BUBBLE_INFO, endlessConfig, type BubbleKind } from './endless';
-import type { MistakeState } from './game';
+import type { MistakeState, Settings } from './game';
+import type { LeaderboardMode, SavedSession } from './storage';
 
 type Mode = 'challenge' | 'practice' | 'endless';
-type BoardMode = 'challenge' | 'endless';
+export type LeaderboardRequest = {mode?: LeaderboardMode; currentOnly: boolean};
 type Hud = { remaining: number; score: number; correct: number; danger: number; mode: Mode; level?: number; levelProgress?: number; spawnCount?: number; freezeRemaining?: number; canDropEarly?: boolean; spawnRemaining?: number; spawnProgress?: number; spawnState?: 'countdown' | 'thinking' | 'enough' | 'blocked' | 'frozen' };
-type LeaderboardEntry = { name: string; score: number; correct: number; incorrect: number; time: string; level?: number };
 type Result = { success: boolean; score: number; correct: number; incorrect: number; mode: string; level?: number };
 type QuestionMeta = { kind: BubbleKind; stagesRemaining: number };
 
@@ -48,7 +48,7 @@ export class UI {
   private hint = '';
   private questionOpen = false;
   private currentMode: Mode = 'challenge';
-  private boardMode: BoardMode = 'challenge';
+  private boardMode: LeaderboardMode = 'challenge';
   private unlockTimer?: ReturnType<typeof setTimeout>;
   private previousFocus: HTMLElement | null = null;
 
@@ -153,10 +153,13 @@ export class UI {
             <div class="leaderboard-emblem">${icon('star')}</div>
             <h2 id="leaderboard-title">高手榜</h2>
             <div class="leaderboard-tabs" role="group" aria-label="高手榜模式"><button id="leaderboard-challenge" aria-pressed="true">60 秒挑戰</button><button id="leaderboard-endless" aria-pressed="false">無限挑戰</button></div>
-            <p id="leaderboard-label"></p>
+            <label class="leaderboard-filter">成績範圍
+              <select id="leaderboard-filter"><option value="all">所有設定</option><option value="current">目前玩法</option></select>
+            </label>
+            <p id="leaderboard-label" hidden></p>
             <p id="leaderboard-note" class="leaderboard-local-note">這台裝置的小小成就 · 挑戰模式</p>
             <ol id="leaderboard-list" class="leaderboard-list"></ol>
-            <div id="leaderboard-empty" class="leaderboard-empty">${mascot()}<p>第一顆成就星星，正等著你！<br>玩一場挑戰，就能留下紀錄。</p></div>
+            <div id="leaderboard-empty" class="leaderboard-empty">${mascot()}<p>第一顆成就星星，正等著你！<br>完成挑戰後，成績會留在這裡。</p></div>
             <button class="primary-action" id="leaderboard-close-button">回去玩吧</button>
           </div>
         </section>
@@ -172,9 +175,15 @@ export class UI {
     this.get('brand-home').addEventListener('click', (event) => { event.preventDefault(); this.emit('home'); });
     this.get('retry-button').addEventListener('click', () => this.emit('retry'));
     this.get('sound-button').addEventListener('click', () => this.emit('sound'));
-    this.get('leaderboard-button').addEventListener('click', () => this.emit('leaderboard', this.boardMode));
-    this.get('leaderboard-challenge').addEventListener('click', () => this.emit('leaderboard', 'challenge'));
-    this.get('leaderboard-endless').addEventListener('click', () => this.emit('leaderboard', 'endless'));
+    const range = this.get('leaderboard-filter') as HTMLSelectElement;
+    const openBoard = (mode?: LeaderboardMode) => {
+      const request: LeaderboardRequest = {mode, currentOnly: range.value === 'current'};
+      this.emit('leaderboard', request);
+    };
+    this.get('leaderboard-button').addEventListener('click', () => { range.value = 'all'; openBoard(); });
+    this.get('leaderboard-challenge').addEventListener('click', () => openBoard('challenge'));
+    this.get('leaderboard-endless').addEventListener('click', () => openBoard('endless'));
+    range.addEventListener('change', () => openBoard(this.boardMode));
     this.get('leaderboard-close-button').addEventListener('click', () => { this.hideOverlay(); this.emit('leaderboard-close'); });
     this.get('early-drop-button').addEventListener('click', () => this.emit('early-drop'));
     this.get('hint-button').addEventListener('click', () => { this.setHintVisible(); this.emit('hint'); });
@@ -404,7 +413,7 @@ export class UI {
 
   setPlayerName(name: string) { (this.get('player-name') as HTMLInputElement).value = name.trim().slice(0, 12) || '小小高手'; }
 
-  showLeaderboard(entries: LeaderboardEntry[], label: string, mode: BoardMode = 'challenge') {
+  showLeaderboard(entries: SavedSession[], mode: LeaderboardMode, settings: Settings | null) {
     const wasOpen = !this.get('overlay').hidden && !this.get('leaderboard-content').hidden;
     this.boardMode = mode;
     this.openOverlay();
@@ -413,28 +422,46 @@ export class UI {
     this.get('leaderboard-content').hidden = false;
     this.root.querySelector('.dialog')!.classList.add('leaderboard-dialog');
     this.root.querySelector('.dialog')!.setAttribute('aria-labelledby', 'leaderboard-title');
-    this.get('leaderboard-label').textContent = label;
+    const label = this.get('leaderboard-label');
+    label.hidden = !settings;
+    label.textContent = settings ? this.leaderboardSettings(settings, mode) : '';
     this.get('leaderboard-challenge').setAttribute('aria-pressed', String(mode === 'challenge'));
     this.get('leaderboard-endless').setAttribute('aria-pressed', String(mode === 'endless'));
     this.get('leaderboard-note').textContent = mode === 'endless' ? '這台裝置的小小成就 · 等級 → 答對題數 → 分數' : '這台裝置的小小成就 · 60 秒挑戰';
-    this.get('leaderboard-empty').hidden = entries.length > 0;
+    const empty = this.get('leaderboard-empty');
+    empty.hidden = entries.length > 0;
+    empty.querySelector('p')!.textContent = settings
+      ? '目前玩法還沒有成績。切換「所有設定」可看其他玩法的紀錄。'
+      : '還沒有成績。完成挑戰後，成績會留在這裡。';
     this.get('leaderboard-list').hidden = entries.length === 0;
     this.get('leaderboard-list').replaceChildren();
-    entries.slice(0, 10).forEach((entry, index) => {
+    this.get('leaderboard-list').scrollTop = 0;
+    entries.forEach((entry, index) => {
       const row = document.createElement('li');
       const rank = document.createElement('span');
       rank.className = 'leaderboard-rank'; rank.textContent = String(index + 1);
       const identity = document.createElement('span'); identity.className = 'leaderboard-identity';
-      const name = document.createElement('strong'); name.textContent = entry.name;
+      const name = document.createElement('strong'); name.textContent = entry.name || '小小高手';
       const detail = document.createElement('small');
       const date = new Date(entry.time);
       const dateText = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' });
       detail.textContent = `${mode === 'endless' ? `Lv.${entry.level ?? 1} · ` : ''}答對 ${entry.correct} 題${dateText ? ` · ${dateText}` : ''}`;
       identity.append(name, detail);
+      if (!settings) {
+        const rules = document.createElement('small');
+        rules.textContent = entry.settings ? this.leaderboardSettings(entry.settings, mode) : '舊紀錄 · 未記錄玩法設定';
+        identity.append(rules);
+      }
       const score = document.createElement('strong'); score.className = 'leaderboard-score'; score.textContent = `${entry.score} 分`;
       row.append(rank, identity, score); this.get('leaderboard-list').append(row);
     });
     if (!wasOpen) this.get('leaderboard-close-button').focus();
+  }
+
+  private leaderboardSettings(settings: Settings, mode: LeaderboardMode) {
+    const pool = settings.pool === 'starter' ? '2 和 5' : '1～9 全部';
+    const input = settings.input === 'choice' ? '選答案' : '輸入數字';
+    return `${mode === 'challenge' ? `速度 ${settings.level} · ` : ''}${pool} · ${input}`;
   }
 
   setSound(enabled: boolean) {

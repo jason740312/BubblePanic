@@ -136,3 +136,23 @@ describe('local records and leaderboard', () => {
     expect(s.data.sessions[1].completed).toBe(false);
   });
 });
+
+it('finds saved high scores across settings and recovers completed legacy history without prescribing its settings', async () => {
+  const old = result('legacy', 300, {settings: undefined});
+  const other = result('other', 200, {settings: {...settings, pool: 'all', input: 'number', level: 4}});
+  const current = result('current', 50);
+  const endless = result('endless', 100, {mode: 'endless', status: 'lost'});
+  const abandoned = result('abandoned', 999, {mode: 'endless', status: 'finished', settings: undefined});
+  memory.set('bubble-panic.profile.v1', JSON.stringify({
+    version: 1, settings, sessions: [old, other, current, endless, abandoned], leaderboard: [other, endless],
+  }));
+  const store = new ProfileStore();
+  await store.load();
+  expect(store.leaders(null).map(s => s.id)).toEqual(['legacy', 'other', 'current']);
+  expect(store.leaders(settings).map(s => s.id)).toEqual(['current']);
+  expect(store.leaders(null, 'endless').map(s => s.id)).toEqual(['endless']);
+  await store.save();
+  const reloaded = new ProfileStore();
+  await reloaded.load();
+  expect(reloaded.leaders(null).map(s => s.id)).toEqual(['legacy', 'other', 'current']);
+});

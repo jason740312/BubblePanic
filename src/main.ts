@@ -1,9 +1,9 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { UI } from './ui';
+import { UI, type LeaderboardRequest } from './ui';
 import { GameSession, type MistakeState, type Mode, type Settings } from './game';
 import { GameRenderer } from './renderer';
-import { ProfileStore } from './storage';
+import { ProfileStore, type SavedSession } from './storage';
 import { Sounds } from './audio';
 import type { Question } from './questions';
 
@@ -108,10 +108,12 @@ root.addEventListener('home', () => {
 root.addEventListener('retry', () => start(lastMode));
 root.addEventListener('finish', () => {if (game && (game.mode === 'practice' || game.mode === 'endless')) {game.finish(); showResult(true);}});
 root.addEventListener('leaderboard', event => {
-  const mode = (event as CustomEvent<Mode>).detail === 'endless' ? 'endless' : 'challenge';
-  const settings = ui.getSettings();
-  const label = `${mode === 'endless' ? '從 Lv.1 開始' : `速度 ${settings.level}`}・${settings.pool === 'starter' ? '2 和 5' : '1～9 全部'}・${settings.input === 'choice' ? '選答案' : '輸入數字'}`;
-  ui.showLeaderboard(store.leaders(settings, mode).map(s => ({name: s.name || '小小高手', score: s.score, correct: s.correct, incorrect: s.incorrect, time: s.time, level: s.level})), label, mode);
+  const {mode, currentOnly} = (event as CustomEvent<LeaderboardRequest>).detail;
+  const latest = store.data.leaderboard.reduce<SavedSession | undefined>((last, session) =>
+    !last || Date.parse(session.time) > Date.parse(last.time) ? session : last, undefined);
+  const board = mode ?? (latest?.mode === 'endless' ? 'endless' : 'challenge');
+  const settings = currentOnly ? ui.getSettings() : null;
+  ui.showLeaderboard(store.leaders(settings, board), board, settings);
 });
 root.addEventListener('leaderboard-close', () => ui.hideOverlay());
 root.addEventListener('sound', () => {sounds.enabled = !sounds.enabled; ui.setSound(sounds.enabled); store.data.sound = sounds.enabled; void safelySave(store.save()); if (!sounds.enabled) sounds.suspend(); else sounds.unlock();});
