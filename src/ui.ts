@@ -1,9 +1,10 @@
 import './style.css';
-import { BUBBLE_INFO, type BubbleKind } from './endless';
+import { BUBBLE_INFO, endlessConfig, type BubbleKind } from './endless';
+import type { MistakeState } from './game';
 
 type Mode = 'challenge' | 'practice' | 'endless';
 type BoardMode = 'challenge' | 'endless';
-type Hud = { remaining: number; score: number; correct: number; danger: number; mode: Mode; level?: number; levelProgress?: number; spawnCount?: number; freezeRemaining?: number; spawnRemaining?: number; spawnProgress?: number; spawnState?: 'countdown' | 'thinking' | 'enough' | 'blocked' | 'frozen' };
+type Hud = { remaining: number; score: number; correct: number; danger: number; mode: Mode; level?: number; levelProgress?: number; spawnCount?: number; freezeRemaining?: number; canDropEarly?: boolean; spawnRemaining?: number; spawnProgress?: number; spawnState?: 'countdown' | 'thinking' | 'enough' | 'blocked' | 'frozen' };
 type LeaderboardEntry = { name: string; score: number; correct: number; incorrect: number; time: string; level?: number };
 type Result = { success: boolean; score: number; correct: number; incorrect: number; mode: string; level?: number };
 type QuestionMeta = { kind: BubbleKind; stagesRemaining: number };
@@ -105,7 +106,7 @@ export class UI {
               <div class="time-hud"><span id="mode-label">彩球挑戰</span><div class="time-progress" aria-hidden="true"><i id="time-fill"></i></div><strong id="time-label">60<small>秒</small></strong><span class="level-progress-label" id="level-progress-label" hidden></span></div>
               <div class="score-hud">${icon('star')}<strong id="score-label">0</strong><span>分</span></div>
             </div>
-            <div class="spawn-hud" id="spawn-hud"><span class="spawn-label"><i aria-hidden="true"></i><span id="spawn-title">下一顆彩球</span></span><div class="spawn-progress" id="spawn-progress" role="progressbar" aria-label="下一顆彩球出現進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="spawn-fill"></i></div><strong id="spawn-label">準備好囉</strong></div>
+            <div class="spawn-hud" id="spawn-hud"><span class="spawn-label"><i aria-hidden="true"></i><span id="spawn-title">下一顆彩球</span></span><div class="spawn-progress" id="spawn-progress" role="progressbar" aria-label="下一顆彩球出現進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="spawn-fill"></i></div><strong id="spawn-label">準備好囉</strong><button type="button" id="early-drop-button" class="early-drop-button" aria-label="提前掉落" aria-description="倒數過半可提前掉落，普通彩球亮起後有 10 秒雙倍分數" hidden disabled>提前掉落 <span aria-hidden="true">×2</span></button></div>
             <div class="board-stage"><div id="game-canvas" aria-label="點選一顆彩球來回答題目"></div></div>
             <div class="board-footer"><span id="board-message">點一顆彩球，開始想一想</span><span class="solved-count">已答對 <strong id="correct-count">0</strong> 題</span></div>
           </section>
@@ -117,6 +118,7 @@ export class UI {
               <p class="question-caption">這個答案是多少呢？</p>
               <h2 id="question-prompt" class="question-prompt"></h2>
               <p id="question-type" class="question-type" hidden></p>
+              <p id="mistake-notice" class="mistake-notice" role="status" aria-live="polite" hidden></p>
               <div class="answer-divider"><span>選一個答案</span></div>
               <div id="answer-options" class="answer-options"></div>
               <div id="number-answer" class="number-answer" hidden>
@@ -174,6 +176,7 @@ export class UI {
     this.get('leaderboard-challenge').addEventListener('click', () => this.emit('leaderboard', 'challenge'));
     this.get('leaderboard-endless').addEventListener('click', () => this.emit('leaderboard', 'endless'));
     this.get('leaderboard-close-button').addEventListener('click', () => { this.hideOverlay(); this.emit('leaderboard-close'); });
+    this.get('early-drop-button').addEventListener('click', () => this.emit('early-drop'));
     this.get('hint-button').addEventListener('click', () => { this.setHintVisible(); this.emit('hint'); });
     this.root.querySelectorAll<HTMLElement>('[data-digit]').forEach((button) => button.addEventListener('click', () => this.appendDigit(button.dataset.digit ?? '')));
     this.get('number-clear').addEventListener('click', () => this.eraseDigit());
@@ -216,6 +219,7 @@ export class UI {
     // New questions start at their heading even after the previous hint was scrolled.
     this.root.querySelector<HTMLElement>('.answer-panel')!.scrollTop = 0;
     this.questionOpen = true;
+    this.updateMistakeState('none');
     this.hint = hint;
     this.numberValue = '';
     this.get('idle-question').hidden = true;
@@ -250,6 +254,7 @@ export class UI {
 
   clearQuestion() {
     this.questionOpen = false;
+    this.updateMistakeState('none');
     this.get('idle-question').hidden = false;
     this.get('active-question').hidden = true;
     this.get('answer-heading').textContent = '輪到你囉';
@@ -259,7 +264,7 @@ export class UI {
     this.feedback('每次練習，都會更熟練。', 'good');
   }
 
-  updateHud({ remaining, score, correct, danger, mode, level = 1, levelProgress = 0, spawnCount = 1, freezeRemaining = 0, spawnRemaining = 0, spawnProgress = 0, spawnState = 'countdown' }: Hud) {
+  updateHud({ remaining, score, correct, danger, mode, level = 1, levelProgress = 0, spawnCount = 1, freezeRemaining = 0, spawnRemaining = 0, spawnProgress = 0, spawnState = 'countdown', canDropEarly = false }: Hud) {
     this.currentMode = mode;
     const endless = mode === 'endless';
     this.get('game-screen').classList.toggle('is-endless', endless);
@@ -282,19 +287,50 @@ export class UI {
     this.get('spawn-label').textContent = status;
     this.get('spawn-progress').setAttribute('aria-valuetext', status);
     this.get('spawn-hud').dataset.state = spawnState;
+    const earlyDrop = this.get('early-drop-button') as HTMLButtonElement;
+    earlyDrop.hidden = !endless;
+    earlyDrop.disabled = !canDropEarly;
   }
 
   showUnlock(level: number, kinds: BubbleKind[]) {
-    if (!kinds.length) return;
+    const interval = endlessConfig(level).interval;
+    const faster = level >= 10 && level % 10 === 0 && interval < endlessConfig(level - 1).interval;
+    if (!kinds.length && level !== 10 && !faster) return;
     clearTimeout(this.unlockTimer);
     const notice = this.get('unlock-notice'); notice.replaceChildren();
-    const title = document.createElement('strong'); title.textContent = `Lv.${level} · 新朋友登場！`; notice.append(title);
+    const title = document.createElement('strong');
+    title.textContent = `Lv.${level} · ${kinds.length ? '新朋友登場！' : level === 10 ? '新挑戰開始！' : '節奏升級！'}`;
+    notice.append(title);
     for (const kind of kinds) {
       const info = BUBBLE_INFO[kind], line = document.createElement('span');
       line.textContent = `${info.symbol} ${info.label}：${info.description}`; notice.append(line);
     }
+    if (level === 10) {
+      const rule = document.createElement('span');
+      rule.textContent = '同一顆彩球答錯會膨脹；第3次會變成3顆。第2次有小提示！';
+      notice.append(rule);
+    }
+    if (faster) {
+      const pace = document.createElement('span');
+      pace.textContent = interval === endlessConfig(level + 10).interval ? '進入最快節奏' : '節奏加快10%';
+      notice.append(pace);
+    }
     notice.hidden = false;
     this.unlockTimer = setTimeout(() => {notice.hidden = true;}, 9000);
+  }
+
+  updateMistakeState(state: MistakeState) {
+    const notice = this.get('mistake-notice');
+    if (notice.dataset.state === state) return;
+    const messages: Record<MistakeState, string> = {
+      none: '',
+      warning: '再錯會變成3顆，看看小提示吧！',
+      pending: '等空間變成3顆；答對就能解除分裂！',
+      protected: '這顆小彩球不會再分裂，慢慢想。',
+    };
+    notice.dataset.state = state;
+    notice.textContent = messages[state];
+    notice.hidden = state === 'none';
   }
 
   feedback(message: string, kind: 'good' | 'try') {

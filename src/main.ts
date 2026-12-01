@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { UI } from './ui';
-import { GameSession, type Mode, type Settings } from './game';
+import { GameSession, type MistakeState, type Mode, type Settings } from './game';
 import { GameRenderer } from './renderer';
 import { ProfileStore } from './storage';
 import { Sounds } from './audio';
@@ -20,7 +20,7 @@ let ready = false;
 let last = performance.now();
 let lastAnswer = 0;
 let sessionName = '小小高手';
-let displayedSelection: {id: number; question: Question} | null = null;
+let displayedSelection: {id: number; question: Question; mistake: MistakeState; guidance: boolean} | null = null;
 
 const safelySave = (operation: Promise<void>) => operation.catch(() => ui.feedback('這次紀錄暫時存不了，仍然可以繼續玩。', 'try'));
 
@@ -67,10 +67,28 @@ function showSelectedQuestion() {
     displayedSelection = null;
     return;
   }
-  if (displayedSelection?.id === selected.id && displayedSelection.question === selected.question) return;
-  const q = selected.question;
-  ui.showQuestion(q.prompt, game.settings.input === 'choice' ? q.options : null, q.hint, {kind: selected.kind, stagesRemaining: selected.stagesRemaining});
-  displayedSelection = {id: selected.id, question: q};
+  const changed = displayedSelection?.id !== selected.id || displayedSelection.question !== selected.question;
+  if (changed) {
+    const q = selected.question;
+    ui.showQuestion(q.prompt, game.settings.input === 'choice' ? q.options : null, q.hint, {kind: selected.kind, stagesRemaining: selected.stagesRemaining});
+    displayedSelection = {id: selected.id, question: q, mistake: 'none', guidance: false};
+  }
+  const state = game.mistakeState(selected);
+  if (changed || displayedSelection!.mistake !== state) {
+    ui.updateMistakeState(state);
+    displayedSelection!.mistake = state;
+  }
+  if (state !== 'none' && selected.attempts >= 2 && !displayedSelection!.guidance) {
+    game.hint(); ui.setHintVisible(); displayedSelection!.guidance = true;
+  }
+}
+function showSplitEffects(): boolean {
+  const bursts = game?.consumeSplitBursts() ?? [];
+  if (!bursts.length) return false;
+  for (const burst of bursts) renderer.burst(burst.x, burst.y);
+  sounds.play('pop');
+  ui.feedback('噗啵！變成 3 顆小彩球了，一顆一顆來。', 'try');
+  return true;
 }
 function pick(x: number, y: number) {
   if (!game || game.status !== 'playing') return;
@@ -98,20 +116,29 @@ root.addEventListener('leaderboard', event => {
 root.addEventListener('leaderboard-close', () => ui.hideOverlay());
 root.addEventListener('sound', () => {sounds.enabled = !sounds.enabled; ui.setSound(sounds.enabled); store.data.sound = sounds.enabled; void safelySave(store.save()); if (!sounds.enabled) sounds.suspend(); else sounds.unlock();});
 root.addEventListener('hint', () => game?.hint());
+root.addEventListener('early-drop', () => {
+  if (game?.dropEarly()) sounds.unlock();
+});
 root.addEventListener('answer', event => {
   const now = performance.now(); if (now - lastAnswer < 300) return;
   const result = game?.answer((event as CustomEvent<number>).detail); if (!result) return;
   lastAnswer = now; void safelySave(store.record(result.record));
+  showSelectedQuestion();
   if (result.correct) {
     for (const removed of result.removed) renderer.burst(removed.x, removed.y);
-    showSelectedQuestion();
     const messages = {freeze: '冰凍時間！新彩球暫停 6 秒。', shrink: '彩球變小了，空間更多囉！', bomb: '啵啵！附近的彩球一起消失了！', gold: '閃亮亮！這題得到 30 分！'};
     const effectMessage = result.effect && result.effect in messages ? messages[result.effect as keyof typeof messages] : undefined;
-    ui.feedback(effectMessage ?? (result.removed.length === 0 ? '答對一題！再解開一題就完成囉。' : '答對了！彩球送你一顆小星星 ✦'), 'good');
+    ui.feedback(effectMessage ?? (result.doublePoints ? '雙倍分數！拿到 20 分 ✦' : result.removed.length === 0 ? '答對一題！再解開一題就完成囉。' : '答對了！彩球送你一顆小星星 ✦'), 'good');
     if (result.levelUp) ui.showUnlock(result.levelUp.level, result.levelUp.unlocked);
     sounds.play('pop');
   }
-  else { ui.feedback('差一點點，再想想看。你可以的！', 'try'); sounds.play('try'); }
+  else if (!showSplitEffects()) {
+    const state = game?.mistakeState();
+    ui.feedback(state === 'pending' ? '先看看提示，答對就能解除分裂。'
+      : state === 'warning' ? '再錯會變成 3 顆，看看小提示吧！'
+      : '差一點點，再想想看。你可以的！', 'try');
+    sounds.play('try');
+  }
 });
 document.addEventListener('visibilitychange', () => {if (document.hidden) pause();});
 window.addEventListener('blur', pause);
@@ -138,6 +165,7 @@ async function init() {
     if (game) {
       game.advance(dt);
       showSelectedQuestion();
+      showSplitEffects();
       sounds.updateMotion(game.physics.getBubbles(), dt, game.motionActive);
       ui.updateHud({remaining: game.remaining, score: game.score, correct: game.correct, danger: game.danger, mode: game.mode, level: game.level, levelProgress: game.levelProgress, ...game.spawnStatus});
       if (game.status === 'won' || game.status === 'lost') showResult();
