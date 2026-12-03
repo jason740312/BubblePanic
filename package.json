@@ -1,6 +1,6 @@
 {
   "name": "bubble-panic",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -24,5 +24,10 @@
     "typescript": "^5.9.0",
     "vite": "^7.0.0",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "8.1.0"
+    }
   }
 }

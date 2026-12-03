@@ -57,6 +57,20 @@ describe('sound lifecycle', () => {
     expect(context.resume).toHaveBeenCalledOnce();
   });
 
+  it('uses bundled audio for a bonus pop and cancels its delayed sparkle on pause', async () => {
+    const context = new Context();
+    const loadEffect = vi.fn(async () => new ArrayBuffer(8));
+    const sounds = new Sounds(() => context as unknown as AudioContext, undefined, loadEffect);
+    sounds.unlock();
+    await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalledTimes(4));
+    sounds.play('bonus');
+    expect(context.sources).toHaveLength(2);
+    expect(context.sources[0].start).toHaveBeenCalledWith(0);
+    expect(context.sources[1].start).toHaveBeenCalledWith(.06);
+    sounds.suspend();
+    for (const source of context.sources) expect(source.stop).toHaveBeenCalledOnce();
+  });
+
   it('cancels scheduled notes at pause/mute and never replays them on resume', () => {
     const {context, sounds} = setup(); sounds.unlock(); sounds.play('win');
     const cues = context.sources.slice(); expect(cues).toHaveLength(3);
