@@ -3,10 +3,19 @@ import { MotionAudioTracker } from './motion-audio';
 import { LoopMusic, type MusicLoader } from './music';
 
 type Source = OscillatorNode | AudioBufferSourceNode;
-type Voice = { sources: Source[]; nodes: AudioNode[]; gain: GainNode; filter?: BiquadFilterNode; tone?: OscillatorNode };
+type Voice = { sources: Source[]; nodes: AudioNode[]; gain: GainNode; filter?: BiquadFilterNode; tone?: OscillatorNode; motionSample?: boolean };
 type MotionKind = 'fall' | 'roll' | 'grow';
 
-/** Small offline synthesizer; motion voices are shared, never one per bubble. */
+type Effect = 'pop' | 'fall' | 'grow' | 'glint';
+type EffectLoader = (effect: Effect) => Promise<ArrayBuffer>;
+const EFFECTS: Effect[] = ['pop', 'fall', 'grow', 'glint'];
+const loadBundledEffect: EffectLoader = async effect => {
+  const response = await fetch(`${import.meta.env.BASE_URL}audio/casper-${effect}.ogg`);
+  if (!response.ok) throw new Error('Sound effect unavailable');
+  return response.arrayBuffer();
+};
+
+/** Offline samples and synthesized fallbacks share the same master and limiter. */
 export class Sounds {
   enabled = true;
   private context?: AudioContext;
@@ -16,10 +25,12 @@ export class Sounds {
   private motion = new Map<MotionKind, Voice>();
   private cues = new Set<Voice>();
   private growthTime = 0;
+  private effects = new Map<Effect, AudioBuffer>();
+  private sampledMotion = new Set<MotionKind>();
   private gameplayActive = false;
   private music: LoopMusic;
 
-  constructor(private readonly createContext: () => AudioContext = () => new AudioContext(), loadMusic?: MusicLoader) {
+  constructor(private readonly createContext: () => AudioContext = () => new AudioContext(), loadMusic?: MusicLoader, private readonly loadEffect: EffectLoader = loadBundledEffect) {
     this.music = new LoopMusic(loadMusic);
   }
 
@@ -43,6 +54,7 @@ export class Sounds {
         limiter.attack.value = .003; limiter.release.value = .15;
         master.connect(limiter); limiter.connect(c.destination);
         this.music.attach(c, limiter);
+        this.prepareEffects(c);
         this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
         const data = this.noise.getChannelData(0);
         // Reusable deterministic noise keeps all effects bundled and offline.
@@ -57,17 +69,20 @@ export class Sounds {
     } catch { /* Audio is optional; the game remains usable without it. */ }
   }
 
-  play(kind: 'pop' | 'try' | 'win') {
+  play(kind: 'pop' | 'try' | 'win' | 'bonus') {
     const c = this.context;
     if (!this.enabled || !c || c.state !== 'running') return;
-    if (kind === 'pop' || kind === 'win') this.music.duck(kind);
-    if (kind === 'pop') {
-      // A rounded, quickly descending cavity resonance: one short "bo", not notes.
-      this.tone(740, 135, .145, .24, 0, 'sine');
-      this.noiseCue(1450, 400, .035, .07);
+    if (kind === 'pop' || kind === 'bonus') {
+      this.music.duck('pop');
+      if (!this.sampleCue('pop', .31)) {
+        this.tone(740, 135, .145, .24);
+        this.noiseCue(1450, 400, .035, .07);
+      }
+      if (kind === 'bonus' && !this.sampleCue('glint', .12, .06)) this.tone(784, 880, .15, .065, .06);
     } else if (kind === 'try') {
       this.tone(260, 220, .10, .035);
     } else {
+      this.music.duck('win');
       [523, 659, 784].forEach((frequency, index) => this.tone(frequency, frequency, .18, .075, index * .09));
     }
   }
@@ -98,10 +113,16 @@ export class Sounds {
   private motionVoice(kind: MotionKind, amount: number) {
     let voice = this.motion.get(kind);
     if (amount <= .008) {
+      this.sampledMotion.delete(kind);
       if (voice) {this.dispose(voice); this.motion.delete(kind);}
       return;
     }
+    if (this.sampledMotion.has(kind)) return;
     const c = this.context!;
+    if (!voice && kind !== 'roll' && this.sampleCue(kind, (kind === 'fall' ? .115 : .15) * Math.max(.5, amount), 0, true)) {
+      this.sampledMotion.add(kind);
+      return;
+    }
     if (!voice) {
       const gain = c.createGain(), filter = c.createBiquadFilter();
       const source = c.createBufferSource(); source.buffer = this.noise!; source.loop = true;
@@ -122,6 +143,31 @@ export class Sounds {
     const frequency = kind === 'fall' ? 650 + 650 * amount : kind === 'roll' ? 180 + 180 * amount : 420 + Math.min(1.5, this.growthTime) * 300;
     voice.filter!.frequency.setTargetAtTime(frequency, c.currentTime, .035);
     voice.tone?.frequency.setTargetAtTime(180 + Math.min(1.5, this.growthTime) * 170, c.currentTime, .035);
+  }
+
+  private prepareEffects(context: AudioContext) {
+    this.effects.clear();
+    for (const effect of EFFECTS) {
+      void Promise.resolve().then(() => this.loadEffect(effect)).then(bytes => context.decodeAudioData(bytes))
+        .then(buffer => {
+          if (this.context === context && buffer.duration > 0) this.effects.set(effect, buffer);
+        }).catch(() => { /* The synthesized cues remain available. */ });
+    }
+  }
+
+  private sampleCue(effect: Effect, volume: number, delay = 0, motionSample = false): boolean {
+    const buffer = this.effects.get(effect);
+    if (!buffer) return false;
+    const c = this.context!;
+    const source = c.createBufferSource(), gain = c.createGain();
+    source.buffer = buffer;
+    gain.gain.value = volume;
+    source.connect(gain); gain.connect(this.master!);
+    const voice = {sources: [source], nodes: [source, gain], gain, motionSample};
+    this.cues.add(voice);
+    source.onended = () => this.dispose(voice, false);
+    source.start(c.currentTime + delay);
+    return true;
   }
 
   private tone(from: number, to: number, duration: number, volume: number, delay = 0, type: OscillatorType = 'sine') {
@@ -151,6 +197,10 @@ export class Sounds {
   private stopMotion() {
     for (const voice of this.motion.values()) this.dispose(voice);
     this.motion.clear(); this.growthTime = 0;
+    if (this.sampledMotion.size || this.cues.size) {
+      for (const cue of this.cues) if (cue.motionSample) this.dispose(cue);
+    }
+    this.sampledMotion.clear();
   }
 
   private dispose(voice: Voice, stop = true) {

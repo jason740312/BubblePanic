@@ -132,7 +132,7 @@ root.addEventListener('answer', event => {
     const effectMessage = result.effect && result.effect in messages ? messages[result.effect as keyof typeof messages] : undefined;
     ui.feedback(effectMessage ?? (result.doublePoints ? '雙倍分數！拿到 20 分 ✦' : result.removed.length === 0 ? '答對一題！再解開一題就完成囉。' : '答對了！彩球送你一顆小星星 ✦'), 'good');
     if (result.levelUp) ui.showUnlock(result.levelUp.level, result.levelUp.unlocked);
-    sounds.play('pop');
+    sounds.play(result.doublePoints ? 'bonus' : 'pop');
   }
   else if (!showSplitEffects()) {
     const state = game?.mistakeState();

@@ -1,6 +1,6 @@
 export type MusicLoader = () => Promise<ArrayBuffer>;
 const loadBundledMusic: MusicLoader = async () => {
-  const response = await fetch(`${import.meta.env.BASE_URL}audio/steady-pulse-loop.ogg`);
+  const response = await fetch(`${import.meta.env.BASE_URL}audio/zoomie-pizzicato-loop.ogg`);
   if (!response.ok) throw new Error('Background music is unavailable');
   return response.arrayBuffer();
 };
@@ -16,7 +16,7 @@ export class LoopMusic {
   private wanted = false;
   private offset = 0;
   private startedAt = 0;
-  private readonly volume = .13;
+  private readonly volume = .115;
 
   constructor(private readonly load: MusicLoader = loadBundledMusic) {}
 
