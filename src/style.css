@@ -64,3 +64,6 @@
   .is-endless .spawn-hud { grid-template-columns: auto minmax(20px, 1fr) auto; }
   .early-drop-button { grid-column: 1 / -1; justify-self: end; }
 }
+
+.leaderboard-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; font-size: 17px; font-weight: 700; color: #624878; }
+.leaderboard-filter select { min-height: 44px; padding: 5px 12px; border: 2px solid #e5d7ef; border-radius: 12px; background: #f4edf9; color: inherit; font: inherit; }

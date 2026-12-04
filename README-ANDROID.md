@@ -4,7 +4,7 @@
 
 ## 傳送到平板並安裝
 
-1. 將 `artifacts/BubblePanic-0.4.3.apk` 透過你慣用的檔案傳送方式送到平板，例如雲端硬碟下載或 USB 隨身碟。平板不必連接 Mac。
+1. 將 `artifacts/BubblePanic-0.4.4.apk` 透過你慣用的檔案傳送方式送到平板，例如雲端硬碟下載或 USB 隨身碟。平板不必連接 Mac。
 2. 在平板的檔案管理員開啟 APK；若系統詢問，允許目前這個檔案管理員「安裝未知應用程式」，再按安裝。
 3. 開啟「彩球小樂園」，用「輕鬆練習」先熟悉點球與答題，再選「開始玩」。安裝後可關閉 Wi-Fi 遊玩。
 4. 更新版本時直接安裝新版 APK。相同套件識別與簽署金鑰才能原地更新、保留紀錄；解除安裝會刪除本機學習紀錄。
@@ -37,7 +37,7 @@ sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
 
 - 正式 application ID：`tw.bubblepanic.playground`。
 - 測試 debug application ID：`tw.bubblepanic.playground.debug`，與正式版分開儲存資料。
-- 版本 0.4.3：versionCode 403，minimum SDK 24，target SDK 36。
+- 版本 0.4.4：versionCode 404，minimum SDK 24，target SDK 36。
 - `scripts/android-signing.sh` 第一次會建立 `.local/signing/bubblepanic-release.p12` 與 `.local/signing/store.pass`，檔案僅本機帳號可讀寫；已有金鑰時沿用，絕不覆蓋。
 - 請將整個 `.local/signing/` 安全備份。兩個檔案均不提交 Git，也不放進 APK 或 PR。更換金鑰會失去對既有安裝的更新能力。
 - 後續版本同時更新 `package.json`、`android/app/build.gradle` 的 versionName，並增加 versionCode。

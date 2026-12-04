@@ -30,15 +30,14 @@ const normalizeSession = (v: unknown): SavedSession | null => {
   }
   return session;
 };
-const canRank = (session: SavedSession): session is SavedSession & {settings: Settings; mode: LeaderboardMode} => Boolean(session.settings)
-  && (session.mode === 'challenge' && ['won', 'lost'].includes(session.status)
+const canRank = (session: SavedSession): session is SavedSession & {mode: LeaderboardMode} => (session.mode === 'challenge' && ['won', 'lost'].includes(session.status)
     || session.mode === 'endless' && (session.status === 'lost' || session.status === 'finished' && session.completed === true));
 const normalizeLeaderboard = (records: SavedSession[]) => {
   const groups = new Map<string, SavedSession[]>(), seen = new Set<string>();
   for (const session of records) {
     if (!canRank(session) || seen.has(session.id)) continue;
     seen.add(session.id);
-    const key = boardKey(session.settings, session.mode);
+    const key = session.settings ? boardKey(session.settings, session.mode) : `${session.mode}:unknown`;
     groups.set(key, [...(groups.get(key) ?? []), session]);
   }
   // There are 20 timed boards and four endless boards; preserve all old boards.
@@ -60,7 +59,8 @@ export class ProfileStore {
             learning[id] = {attempts, correct: Math.min(attempts,count(stats.correct)), firstAttempts, firstCorrect: Math.min(firstAttempts,count(stats.firstCorrect)), responseMs: count(stats.responseMs), hints: Math.min(attempts,count(stats.hints))};
           }
           const records = (v: unknown) => Array.isArray(v) ? v.map(normalizeSession).filter((s): s is SavedSession => s !== null) : [];
-          this.data = {version:1, settings:normalizeSettings(d.settings), playerName: typeof d.playerName === 'string' ? d.playerName.slice(0,12) : '小小高手', sound: typeof d.sound === 'boolean' ? d.sound : true, learning, sessions:records(d.sessions).slice(-30), leaderboard:normalizeLeaderboard(records(d.leaderboard))};
+          const sessions = records(d.sessions);
+          this.data = {version:1, settings:normalizeSettings(d.settings), playerName: typeof d.playerName === 'string' ? d.playerName.slice(0,12) : '小小高手', sound: typeof d.sound === 'boolean' ? d.sound : true, learning, sessions:sessions.slice(-30), leaderboard:normalizeLeaderboard([...records(d.leaderboard), ...sessions])};
         }
       }
     } catch { /* A damaged/unsupported local profile starts with usable defaults. */ }
@@ -80,9 +80,11 @@ export class ProfileStore {
     if (canRank(session)) this.data.leaderboard = normalizeLeaderboard([...this.data.leaderboard, session]);
     return this.save();
   }
-  leaders(settings: Settings, mode: LeaderboardMode = 'challenge') {
-    const key = boardKey(settings, mode);
-    return rankSessions(this.data.leaderboard.filter(s => canRank(s) && s.mode === mode && boardKey(s.settings, s.mode) === key), mode).slice(0, 10);
+  leaders(settings: Settings | null, mode: LeaderboardMode = 'challenge') {
+    const key = settings && boardKey(settings, mode);
+    const entries = this.data.leaderboard.filter(session => canRank(session) && session.mode === mode
+      && (!key || session.settings && boardKey(session.settings, mode) === key));
+    return rankSessions(entries, mode);
   }
   save() {
     const value = JSON.stringify(this.data);
